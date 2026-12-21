@@ -15,11 +15,15 @@ if ($LASTEXITCODE) { throw "pip install failed" }
 if ($LASTEXITCODE) { throw "Tests failed" }
 & $Python tools\gen_notices.py
 if ($LASTEXITCODE) { throw "Notices failed" }
+# Deno solves YouTube's JS challenges for yt-dlp; shipped in bin\ so it works without Node or Deno installed.
+$deno = (& $Python -c "import deno; print(deno.find_deno_bin())").Trim()
+if ($LASTEXITCODE -or -not (Test-Path $deno)) { throw "Deno binary not found (pip install deno)" }
 
 & $Python -m PyInstaller --noconfirm --clean --windowed --distpath $Dist --workpath $Work --name "Destil Video" `
     --icon assets\icon.ico --add-data "assets\icon.ico;assets" --add-data "assets\icon.png;assets" `
     --add-data "THIRD_PARTY_NOTICES.md;." --add-data "LICENSE;." `
     --collect-data faster_whisper --collect-binaries ctranslate2 --collect-all yt_dlp_ejs `
+    --add-binary "$deno;bin" `
     --exclude-module torch --exclude-module tensorflow --exclude-module matplotlib `
     --exclude-module PIL --exclude-module numpy.tests --exclude-module PyInstaller `
     destil_video.pyw

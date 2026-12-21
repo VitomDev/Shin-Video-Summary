@@ -184,12 +184,28 @@ class VisualTest(unittest.TestCase):
 
 
 class DownloadTest(unittest.TestCase):
+    def test_bundled_deno_comes_first(self):
+        with mock.patch.object(core, "bundled_deno", return_value="C:/app/bin/deno.exe"), \
+                mock.patch.object(core.shutil, "which", side_effect={"deno": "C:/x/deno.exe", "node": "n"}.get):
+            self.assertEqual(core.js_runtimes(), {"deno": {"path": "C:/app/bin/deno.exe"}, "node": {"path": "n"}})
+
+    def test_bundled_deno_in_the_frozen_app(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as base:
+            os_path = core.os.path.join(base, "bin", "deno.exe" if core.IS_WIN else "deno")
+            core.os.makedirs(core.os.path.dirname(os_path))
+            open(os_path, "wb").close()
+            with mock.patch.object(core.sys, "_MEIPASS", base, create=True):
+                self.assertEqual(core.bundled_deno(), os_path)
+
     def test_js_runtimes_found_on_path(self):
         paths = {"node": "C:/node/node.exe"}
-        with mock.patch.object(core.shutil, "which", side_effect=paths.get):
+        with mock.patch.object(core, "bundled_deno", return_value=None), \
+                mock.patch.object(core.shutil, "which", side_effect=paths.get):
             self.assertEqual(core.js_runtimes(), {"node": {"path": "C:/node/node.exe"}})
             self.assertEqual(core.ydl_opts(format="x")["js_runtimes"], {"node": {"path": "C:/node/node.exe"}})
-        with mock.patch.object(core.shutil, "which", return_value=None):
+        with mock.patch.object(core, "bundled_deno", return_value=None), \
+                mock.patch.object(core.shutil, "which", return_value=None):
             self.assertNotIn("js_runtimes", core.ydl_opts())
 
     def test_refused_formats_are_skipped(self):

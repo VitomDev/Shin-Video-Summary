@@ -1,6 +1,8 @@
 yt-dlp
-# Solves YouTube's JS challenges (with Deno, Node or Bun installed); without it many downloads get HTTP 403.
+# Solve YouTube's JS challenges; without them many downloads get HTTP 403. The deno package
+# provides the Deno binary that the build scripts ship inside the app.
 yt-dlp-ejs
+deno
 faster-whisper
 # PyAV 17+ dropped an argument faster-whisper 1.2.x still passes when decoding audio.
 av>=11,<17

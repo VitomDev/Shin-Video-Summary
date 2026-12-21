@@ -7,9 +7,13 @@
 - The app suggests Visual mode when a video has almost no speech (before spending tokens) or when Claude cannot tell what the video is about from the transcript.
 - Sign in to Claude from the app: when Claude Code is not signed in, the app asks and opens the sign-in in the browser. Settings shows the signed-in account.
 
+### Changed
+- Redesigned main window: header with the app name and navigation (History, Settings, About), link and options in one card with labels, summaries with styled title, sections and bullets, and the summary actions (Copy, Ask, Export) grouped apart and disabled until there is a summary.
+- The taskbar shows the app's icon also when it runs from source.
+
 ### Fixed
 - Whisper no longer tries the GPU when the CUDA libraries (cuBLAS 12, cuDNN 9) are missing. Before, it downloaded the 1.6 GB model, failed, and could hang on the next try.
-- Fewer YouTube download errors (HTTP 403): yt-dlp now solves YouTube's challenges with the bundled yt-dlp-ejs and Deno, Node or Bun if installed, and refused audio formats fall back to others.
+- Fewer YouTube download errors (HTTP 403): yt-dlp now solves YouTube's challenges with yt-dlp-ejs and Deno, which ships inside the app (Node or Bun are used too if installed), and refused audio formats fall back to others.
 - Claude Code calls no longer carry your CLAUDE.md, memory and environment context: about 1.2k fewer tokens per call, and no confusing instructions next to the video.
 
 ## 2.0.0 — 2026-12-21

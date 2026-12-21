@@ -113,11 +113,32 @@ def parse_version(s):
 
 # ---------- yt-dlp ----------
 
+def bundled_deno():
+    """The Deno shipped with the app (bin/ in the PyInstaller bundle), or the one the `deno`
+    package installs when running from source. None if there is neither."""
+    exe = "deno.exe" if IS_WIN else "deno"
+    base = getattr(sys, "_MEIPASS", None)
+    if base:
+        path = os.path.join(base, "bin", exe)
+        return path if os.path.isfile(path) else None
+    try:
+        import deno
+        return deno.find_deno_bin()
+    except (ImportError, FileNotFoundError, OSError):
+        return None
+
+
 def js_runtimes():
-    """JavaScript runtimes found on this computer, as yt-dlp's js_runtimes option. Without one,
-    YouTube refuses many downloads (HTTP 403) because yt-dlp cannot solve its challenges."""
+    """JavaScript runtimes for yt-dlp's js_runtimes option: the bundled Deno first, then any found on
+    this computer. Without one, YouTube refuses many downloads (HTTP 403) because yt-dlp cannot solve
+    its challenges."""
     found = {}
+    deno = bundled_deno()
+    if deno:
+        found["deno"] = {"path": deno}
     for name in JS_RUNTIMES:
+        if name in found:
+            continue
         path = shutil.which(name)
         if path:
             found[name] = {"path": path}

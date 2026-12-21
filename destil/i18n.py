@@ -10,6 +10,10 @@ STRINGS = {
         "done": "Listo en {secs} s · {tokens} tokens · ~{saved} ahorrados (estimado)",
         "done_visual": "Listo en {secs} s · {tokens} tokens · {frames} fotogramas · ~{saved} ahorrados (estimado)",
         "mode_normal": "Estándar", "mode_visual": "Visual",
+        "label_length": "Duración", "label_mode": "Modo",
+        "url_placeholder": "Pega un enlace de YouTube",
+        "empty_title": "Pega un enlace de YouTube y pulsa Intro",
+        "empty_sub": "Estándar resume lo que se dice. Visual también mira el vídeo.",
         "mode_visual_hint": "Modo Visual: además de lo que se dice, mira fotogramas del vídeo. Tarda más y usa "
                             "unas 2 o 3 veces más tokens.",
         "st_video": "Descargando el vídeo en baja calidad… {pct} %",
@@ -137,6 +141,10 @@ STRINGS = {
         "done": "Done in {secs} s · {tokens} tokens · ~{saved} saved (estimate)",
         "done_visual": "Done in {secs} s · {tokens} tokens · {frames} frames · ~{saved} saved (estimate)",
         "mode_normal": "Standard", "mode_visual": "Visual",
+        "label_length": "Length", "label_mode": "Mode",
+        "url_placeholder": "Paste a YouTube link",
+        "empty_title": "Paste a YouTube link and press Enter",
+        "empty_sub": "Standard summarizes what is said. Visual also looks at the video.",
         "mode_visual_hint": "Visual mode: besides what is said, it looks at frames of the video. Slower, and uses "
                             "about 2 to 3 times more tokens.",
         "st_video": "Downloading the video at low quality… {pct}%",

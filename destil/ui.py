@@ -20,10 +20,15 @@ MOD = "Command" if IS_MAC else "Control"
 MOD_LABEL = "⌘" if IS_MAC else "Ctrl+"
 
 BG, FG, MUTED, ACCENT, FIELD = "#16161a", "#e8e8ea", "#8a8a93", "#d97757", "#222228"
+RAISED, RAISED_HOVER, LINE, ACCENT_HOVER = "#2c2c34", "#383841", "#2a2a31", "#c4664a"
+APP_ID = "VitomDev.DestilVideo"  # Windows groups the taskbar button (and its icon) by this id
 FAMILY = "Segoe UI" if IS_WIN else ("Helvetica Neue" if IS_MAC else "DejaVu Sans")
 FONT, SMALL = (FAMILY, 11), (FAMILY, 9)
 BOLD = (FAMILY + " Semibold", 10) if IS_WIN else (FAMILY, 10, "bold")
 HEAD = (FAMILY + " Semibold", 12) if IS_WIN else (FAMILY, 12, "bold")
+TITLE = (FAMILY + " Semibold", 16) if IS_WIN else (FAMILY, 16, "bold")
+BRAND = (FAMILY + " Semibold", 13) if IS_WIN else (FAMILY, 13, "bold")
+BIG = (FAMILY, 12)
 
 CREDITS = [
     ("yt-dlp", "Unlicense", "https://github.com/yt-dlp/yt-dlp"),
@@ -60,19 +65,50 @@ def error_text(exc):
     return t("err_unexpected", detail=str(exc)[:300])
 
 
+def hover(widget, normal, over, option="bg"):
+    """Change one option of a widget while the mouse is over it (skipped while it is disabled)."""
+    def set_to(value):
+        if str(widget.cget("state")) != "disabled":
+            widget.config(**{option: value})
+    widget.bind("<Enter>", lambda e: set_to(over), add="+")
+    widget.bind("<Leave>", lambda e: set_to(normal), add="+")
+
+
 def flat_button(parent, text, command, primary=False):
     bg = parent["bg"]
-    return tk.Button(parent, text=text, command=command, relief="flat", cursor="hand2", bd=0,
-                     bg=ACCENT if primary else bg, fg="white" if primary else MUTED,
-                     activebackground="#c4664a" if primary else bg,
-                     activeforeground="white" if primary else FG, highlightthickness=0,
-                     font=BOLD if primary else SMALL, padx=12 if primary else 6)
+    b = tk.Button(parent, text=text, command=command, relief="flat", cursor="hand2", bd=0,
+                  bg=ACCENT if primary else bg, fg="white" if primary else MUTED,
+                  activebackground=ACCENT_HOVER if primary else bg,
+                  activeforeground="white" if primary else FG, highlightthickness=0,
+                  font=BOLD if primary else SMALL, padx=12 if primary else 6)
+    if primary:
+        hover(b, ACCENT, ACCENT_HOVER)
+    else:
+        hover(b, MUTED, FG, "fg")
+    return b
+
+
+def pill_button(parent, text, command):
+    """A quiet button with a background, for actions on the summary."""
+    b = tk.Button(parent, text=text, command=command, relief="flat", cursor="hand2", bd=0,
+                  bg=RAISED, fg=FG, activebackground=RAISED_HOVER, activeforeground=FG,
+                  disabledforeground="#5c5c64", highlightthickness=0, font=(FAMILY, 10), padx=14, pady=3)
+    hover(b, RAISED, RAISED_HOVER)
+    return b
+
+
+def nav_link(parent, text, command):
+    """Text-only navigation (History, Settings, About)."""
+    lbl = tk.Label(parent, text=text, bg=parent["bg"], fg=MUTED, font=(FAMILY, 10), cursor="hand2")
+    lbl.bind("<Button-1>", lambda e: command())
+    hover(lbl, MUTED, FG, "fg")
+    return lbl
 
 
 def set_icon(win):
     try:
         if IS_WIN:
-            win.iconbitmap(asset("icon.ico"))
+            win.iconbitmap(default=asset("icon.ico"))  # also the default of every later window
         else:
             win._icon = tk.PhotoImage(file=asset("icon.png"))
             win.iconphoto(True, win._icon)
@@ -80,11 +116,11 @@ def set_icon(win):
         pass
 
 
-def combo(parent, choices, current):
+def combo(parent, choices, current, style="TCombobox"):
     """Readonly combobox over (value, label) pairs; returns (widget, getter)."""
     labels = [label for _, label in choices]
     var = tk.StringVar(value=next((label for v, label in choices if v == current), labels[0]))
-    box = ttk.Combobox(parent, textvariable=var, values=labels, state="readonly",
+    box = ttk.Combobox(parent, textvariable=var, values=labels, state="readonly", style=style,
                        width=max(len(label) for label in labels) + 2)
     return box, lambda: next(v for v, label in choices if label == var.get())
 
@@ -643,36 +679,88 @@ class App(tk.Tk):
         self.current = None  # history entry on screen
         self.shown_key = None  # pressing Resumir again on a video from history redoes it
 
-        top = tk.Frame(self, bg=BG)
-        top.pack(fill="x", padx=16, pady=(16, 8))
-        self.url = tk.Entry(top, bg=FIELD, fg=FG, insertbackground=FG, relief="flat", font=FONT)
-        self.url.pack(side="left", fill="x", expand=True, ipady=7, padx=(0, 8))
+        pad = 24
+        # header: brand on the left, navigation on the right
+        header = tk.Frame(self, bg=BG)
+        header.pack(fill="x", padx=pad, pady=(18, 0))
+        png = asset("icon.png")
+        if os.path.isfile(png):
+            self.logo = tk.PhotoImage(file=png).subsample(max(1, round(16 / scale)))  # about 32 px
+            tk.Label(header, image=self.logo, bg=BG).pack(side="left")
+        tk.Label(header, text=APP_NAME, bg=BG, fg=FG, font=BRAND).pack(side="left", padx=(10, 0))
+        for text, cmd in ((t("about"), self.about), (t("settings"), self.settings), (t("history"), self.history)):
+            nav_link(header, text, cmd).pack(side="right", padx=(18, 0))
+
+        # input card: link and Summarize, then the two options with their labels
+        card = tk.Frame(self, bg=FIELD)
+        card.pack(fill="x", padx=pad, pady=(18, 0))
+        row = tk.Frame(card, bg=FIELD)
+        row.pack(fill="x", padx=16, pady=(14, 10))
+        self.url_var = tk.StringVar()
+        self.url = tk.Entry(row, textvariable=self.url_var, bg=FIELD, fg=FG, insertbackground=FG,
+                            relief="flat", bd=0, highlightthickness=0, font=BIG)
+        self.url.pack(side="left", fill="x", expand=True, ipady=6, padx=(0, 12))
         self.url.bind("<Return>", lambda e: self.run())
-        self.length_box, self.length = combo(top, [(k, t("length_" + k)) for k in core.LENGTHS],
-                                             self.cfg["length"])
-        self.length_box.pack(side="left", padx=(0, 8), ipady=3)
+        self.placeholder = tk.Label(row, text=t("url_placeholder"), bg=FIELD, fg="#6b6b74", font=BIG, cursor="xterm")
+        self.placeholder.bind("<Button-1>", lambda e: self.url.focus_set())
+        self.url_var.trace_add("write", lambda *a: self.update_placeholder())
+        self.btn = flat_button(row, t("summarize"), self.run, primary=True)
+        self.btn.pack(side="right", ipady=5)
+        opts = tk.Frame(card, bg=FIELD)
+        opts.pack(fill="x", padx=16, pady=(0, 14))
+        self.length_box, self.length = combo(opts, [(k, t("length_" + k)) for k in core.LENGTHS],
+                                             self.cfg["length"], style="Card.TCombobox")
         self.modes = [(k, t("mode_" + k)) for k in ("normal", "visual")]
-        self.mode_box, self.mode = combo(top, self.modes, "normal")  # always starts in Normal
-        self.mode_box.pack(side="left", padx=(0, 8), ipady=3)
+        self.mode_box, self.mode = combo(opts, self.modes, "normal", style="Card.TCombobox")  # always Standard
         self.mode_box.bind("<<ComboboxSelected>>", lambda e: self.mode_changed())
-        self.btn = flat_button(top, t("summarize"), self.run, primary=True)
-        self.btn.pack(side="left", ipady=4)
+        for i, (label, box) in enumerate(((t("label_length"), self.length_box), (t("label_mode"), self.mode_box))):
+            tk.Label(opts, text=label, bg=FIELD, fg=MUTED, font=SMALL).pack(side="left", padx=(24 if i else 0, 8))
+            box.pack(side="left", ipady=1)
 
-        bottom = tk.Frame(self, bg=BG)  # packed before the text box so it is never pushed out of view
-        bottom.pack(side="bottom", fill="x", padx=16, pady=(6, 12))
-        self.out = tk.Text(self, bg=FIELD, fg=FG, relief="flat", wrap="word", font=FONT, height=1,
-                           padx=14, pady=12, spacing1=2, spacing3=4, insertbackground=FG)
-        self.out.pack(fill="both", expand=True, padx=16)
-
-        self.status = tk.Label(bottom, text=t("hint"), bg=BG, fg=MUTED, font=SMALL, anchor="w")
+        # footer, packed before the text so it is never pushed out of view
+        bottom = tk.Frame(self, bg=BG)
+        bottom.pack(side="bottom", fill="x", padx=pad, pady=(10, 16))
+        tk.Frame(self, bg=LINE, height=1).pack(side="bottom", fill="x", padx=pad)
+        self.actions = []
+        for text, cmd in ((t("export"), self.export), (t("ask"), self.ask), (t("copy"), self.copy)):
+            b = pill_button(bottom, text, cmd)
+            b.pack(side="right", padx=(8, 0))
+            self.actions.append(b)
+        self.status = tk.Label(bottom, text="", bg=BG, fg=MUTED, font=SMALL, anchor="w")
         self.status.pack(side="left")
         self.update_link = tk.Label(bottom, text="", bg=BG, fg=ACCENT, font=SMALL, cursor="hand2")
         self.suggest = tk.Label(bottom, text=t("suggest_visual"), bg=BG, fg=ACCENT, font=BOLD, cursor="hand2")
         self.suggest.bind("<Button-1>", lambda e: self.use_visual())
-        for text, cmd in ((t("about"), self.about), (t("settings"), self.settings), (t("history"), self.history),
-                          (t("export"), self.export), (t("ask"), self.ask), (t("copy"), self.copy)):
-            flat_button(bottom, text, cmd).pack(side="right")
         self.bar = ttk.Progressbar(bottom, mode="indeterminate", length=90)
+
+        # the summary
+        body = tk.Frame(self, bg=BG)
+        body.pack(fill="both", expand=True, padx=pad, pady=(18, 12))
+        scroll = ttk.Scrollbar(body, orient="vertical", style="Vertical.TScrollbar")
+        self.out = tk.Text(body, bg=BG, fg=FG, relief="flat", bd=0, wrap="word", font=FONT, height=1,
+                           padx=4, pady=4, spacing1=2, spacing3=5, insertbackground=FG, highlightthickness=0,
+                           selectbackground=RAISED_HOVER)
+
+        def autoscroll(first, last):  # the scrollbar only shows when there is something to scroll
+            if float(first) <= 0 and float(last) >= 1:
+                scroll.pack_forget()
+            elif not scroll.winfo_ismapped():
+                scroll.pack(side="right", fill="y", before=self.out)
+            scroll.set(first, last)
+
+        self.out.config(yscrollcommand=autoscroll)
+        scroll.config(command=self.out.yview)
+        self.out.pack(side="left", fill="both", expand=True)
+        self.out.tag_configure("title", font=TITLE, spacing3=2)
+        self.out.tag_configure("meta", foreground=MUTED, font=(FAMILY, 10), spacing3=16)
+        self.out.tag_configure("lead", font=(FAMILY, 12), spacing3=10)
+        self.out.tag_configure("section", font=BOLD, foreground=ACCENT, spacing1=14, spacing3=4)
+        self.out.tag_configure("bullet", lmargin1=4, lmargin2=20)
+        self.out.tag_configure("note", foreground=MUTED, spacing1=10)
+        self.out.tag_configure("hint", foreground=ACCENT, spacing3=14)
+        self.out.tag_configure("empty", foreground=MUTED, justify="center", spacing1=4)
+        self.out.tag_configure("empty_big", foreground=FG, font=BIG, justify="center", spacing1=90)
+        self.show_empty()
 
         for seq, fn in ((f"<{MOD}-l>", self.focus_url), (f"<{MOD}-s>", self.export), (f"<{MOD}-p>", self.ask),
                         (f"<{MOD}-h>", self.history), (f"<{MOD}-comma>", self.settings), ("<F1>", self.about),
@@ -685,6 +773,7 @@ class App(tk.Tk):
                 self.url.insert(0, clip.strip())
         except tk.TclError:
             pass
+        self.update_placeholder()
         self.url.focus_set()
         if self.cfg["check_updates"]:
             threading.Thread(target=self.look_for_update, daemon=True).start()
@@ -698,6 +787,11 @@ class App(tk.Tk):
                     bordercolor=FIELD, lightcolor=FIELD, darkcolor=FIELD, padding=4)
         s.map("TCombobox", fieldbackground=[("readonly", FIELD)], foreground=[("readonly", FG)],
               selectbackground=[("readonly", FIELD)], selectforeground=[("readonly", FG)])
+        s.configure("Card.TCombobox", fieldbackground=RAISED, background=RAISED, foreground=FG, arrowcolor=FG,
+                    bordercolor=RAISED, lightcolor=RAISED, darkcolor=RAISED, padding=(8, 3))
+        s.map("Card.TCombobox", fieldbackground=[("readonly", RAISED)], foreground=[("readonly", FG)],
+              selectbackground=[("readonly", RAISED)], selectforeground=[("readonly", FG)],
+              background=[("active", RAISED_HOVER)])
         self.option_add("*TCombobox*Listbox.background", FIELD)
         self.option_add("*TCombobox*Listbox.foreground", FG)
         self.option_add("*TCombobox*Listbox.selectBackground", ACCENT)
@@ -722,9 +816,22 @@ class App(tk.Tk):
     def length_set(self, value):
         self.length_box.set(t("length_" + value))
 
+    def update_placeholder(self):
+        if self.url_var.get():
+            self.placeholder.place_forget()
+        else:
+            self.placeholder.place(in_=self.url, x=1, rely=0.5, anchor="w")
+
+    def update_actions(self):
+        for b in self.actions:
+            b.config(state="normal" if self.current else "disabled", bg=RAISED)
+
     def copy(self):
+        it = self.current
+        if not it:
+            return
         self.clipboard_clear()
-        self.clipboard_append(self.out.get("1.0", "end").strip())
+        self.clipboard_append(f"{it['title']}\n{it['channel']} · {it['duration']} · {it['url']}\n\n{it['summary']}")
         self.set_status(t("copied"))
 
     def about(self):
@@ -782,14 +889,48 @@ class App(tk.Tk):
         self.out.insert("1.0", text)
         self.out.see("1.0")
 
+    def show_empty(self):
+        self.out.delete("1.0", "end")
+        self.out.insert("end", t("empty_title") + "\n", "empty_big")
+        self.out.insert("end", t("empty_sub"), "empty")
+        self.update_actions()
+
+    def render_summary(self, it):
+        """Title, meta and the summary with its sections and bullets styled."""
+        o = self.out
+        o.delete("1.0", "end")
+        if it.get("visual_hint") and it.get("mode", "normal") == "normal":
+            o.insert("end", t("hint_visual") + "\n", "hint")
+        o.insert("end", it["title"] + "\n", "title")
+        meta = " · ".join(x for x in (it.get("channel"), it.get("duration"),
+                                      t("mode_visual") if it.get("mode") == "visual" else "") if x)
+        o.insert("end", meta + "\n", "meta")
+        lines = [ln.rstrip() for ln in it["summary"].strip().splitlines()]
+        for i, ln in enumerate(lines):
+            s = ln.strip()
+            if not s:
+                continue
+            if s.startswith("•"):
+                tag = "bullet"
+            elif i == 0:
+                tag = "lead"
+            elif s.isupper() and len(s) < 80:
+                tag = "section"
+            elif s.lower().startswith(("nota", "note")) and i == len(lines) - 1:
+                tag = "note"
+            else:
+                tag = None
+            o.insert("end", s + "\n", tag)
+        o.see("1.0")
+
     def show_entry(self, it, msg=None):
         self.url.delete(0, "end")
         self.url.insert(0, it["url"])
-        self.show_text(f"{it['title']}\n{it['channel']} · {it['duration']}\n\n{it['summary']}")
         self.current, self.shown_key = it, it["key"]
+        self.render_summary(it)
+        self.update_actions()
         self.status.config(text=msg or t("from_history", date=it["date"]))
         if it.get("visual_hint") and it.get("mode", "normal") == "normal":
-            self.out.insert("1.0", t("hint_visual") + "\n\n")
             self.show_suggest()
         else:
             self.suggest.pack_forget()
@@ -816,7 +957,7 @@ class App(tk.Tk):
     def busy(self, on):
         self.btn.config(text=t("cancel") if on else t("summarize"), command=self.cancel if on else self.run)
         if on:
-            self.bar.pack(side="right", padx=8)
+            self.bar.pack(side="left", padx=(12, 0))
             self.bar.start(12)
         else:
             self.bar.stop()
@@ -842,6 +983,8 @@ class App(tk.Tk):
             return
         self.token = core.CancelToken()
         self.out.delete("1.0", "end")
+        self.current = None
+        self.update_actions()
         self.suggest.pack_forget()
         self.busy(True)
         threading.Thread(target=self.work, args=(link, key, self.length(), mode, pre, force, self.token),
@@ -861,6 +1004,7 @@ class App(tk.Tk):
             self.token.cancel()
             self.token = None
             self.busy(False)
+            self.show_empty()
             self.status.config(text=t("cancelled"))
 
     def work(self, link, key, length, mode, pre, force, token):
@@ -927,4 +1071,10 @@ def main():
     except OSError:
         log.exception("Migration failed")
     log.info("%s %s starting", APP_NAME, __version__)
+    if IS_WIN:  # own taskbar button and icon, also when run with python.exe from source
+        try:
+            import ctypes
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(APP_ID)
+        except (AttributeError, OSError):
+            pass
     App().mainloop()

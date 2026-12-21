@@ -96,7 +96,7 @@ python3 -m venv .venv
 ./build_mac.sh .venv/bin/python
 ```
 
-Both scripts install the dependencies, run the tests, regenerate `THIRD_PARTY_NOTICES.md` and build the installer into `dist/`. The [release workflow](.github/workflows/release.yml) does the same on GitHub for every `v*` tag once the repository is public.
+Both scripts install the dependencies, run the tests, regenerate `THIRD_PARTY_NOTICES.md` and build the installer into `dist/`. The app ships [Deno](https://deno.com) (from the `deno` package, about 40 MB in the installer) so that yt-dlp can solve YouTube's challenges without Node or Deno installed. The [release workflow](.github/workflows/release.yml) does the same on GitHub for every `v*` tag once the repository is public.
 
 Run from source:
 

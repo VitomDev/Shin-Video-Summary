@@ -10,6 +10,8 @@ echo "Building Destil Video $VERSION for macOS"
 "$PY" -m pip install -q --disable-pip-version-check -r requirements.txt pyinstaller pillow
 "$PY" -m unittest discover -s tests -t .
 "$PY" tools/gen_notices.py
+# Deno solves YouTube's JS challenges for yt-dlp; shipped in bin/ so it works without Node or Deno installed.
+DENO=$("$PY" -c "import deno; print(deno.find_deno_bin())")
 
 # macOS app icon from the PNG.
 ICONSET=build/icon.iconset
@@ -24,6 +26,7 @@ iconutil -c icns "$ICONSET" -o build/icon.icns
   --icon build/icon.icns --osx-bundle-identifier com.vitomdev.destilvideo \
   --add-data "assets/icon.png:assets" --add-data "THIRD_PARTY_NOTICES.md:." --add-data "LICENSE:." \
   --collect-data faster_whisper --collect-binaries ctranslate2 --collect-all yt_dlp_ejs \
+  --add-binary "$DENO:bin" \
   --exclude-module torch --exclude-module tensorflow --exclude-module matplotlib \
   --exclude-module PIL --exclude-module PyInstaller \
   destil_video.pyw
