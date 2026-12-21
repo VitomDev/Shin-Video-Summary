@@ -88,6 +88,38 @@ def flat_button(parent, text, command, primary=False):
     return b
 
 
+def smooth_scroll(text, step=100):
+    """Mouse-wheel scrolling of a Text widget that glides a few pixels per frame instead of jumping lines."""
+    step = int(step * text.winfo_fpixels("1i") / 96)  # the same distance on high-DPI screens
+    state = {"left": 0.0, "job": None}
+
+    def tick():
+        left = state["left"]
+        move = int(left * 0.22) or (1 if left > 0 else -1)  # ease out: big steps first, then slower
+        first, last = text.yview()
+        if (move < 0 and first <= 0) or (move > 0 and last >= 1) or abs(left) < 1:
+            state["left"], state["job"] = 0.0, None  # reached an end or done
+            return
+        text.yview_scroll(move, "pixels")
+        state["left"] = left - move
+        state["job"] = text.after(10, tick)
+
+    def wheel(e):
+        if e.num in (4, 5):  # X11
+            notches = -1 if e.num == 4 else 1
+        else:
+            notches = -e.delta / (1 if IS_MAC else 120)
+        if (notches > 0) != (state["left"] > 0):
+            state["left"] = 0.0  # changed direction: drop what was left
+        state["left"] += notches * step
+        if state["job"] is None:
+            tick()
+        return "break"
+
+    for seq in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+        text.bind(seq, wheel)
+
+
 def pill_button(parent, text, command):
     """A quiet button with a background, for actions on the summary."""
     b = tk.Button(parent, text=text, command=command, relief="flat", cursor="hand2", bd=0,
@@ -599,6 +631,7 @@ class AskDialog(Dialog):
                            width=70, height=16, padx=12, pady=10, spacing3=4)
         self.out.pack(fill="both", expand=True, pady=(10, 0))
         self.out.tag_config("q", foreground=ACCENT)
+        smooth_scroll(self.out)
         self.status = self.label(self, "", fg=MUTED, font=SMALL)
         self.status.pack(anchor="w", pady=(6, 0))
         for qa in entry.get("qa", []):
@@ -749,6 +782,7 @@ class App(tk.Tk):
             scroll.set(first, last)
 
         self.out.config(yscrollcommand=autoscroll)
+        smooth_scroll(self.out)
         scroll.config(command=self.out.yview)
         self.out.pack(side="left", fill="both", expand=True)
         self.out.tag_configure("title", font=TITLE, spacing3=2)

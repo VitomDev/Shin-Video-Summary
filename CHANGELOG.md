@@ -10,6 +10,7 @@
 ### Changed
 - Redesigned main window: header with the app name and navigation (History, Settings, About), link and options in one card with labels, summaries with styled title, sections and bullets, and the summary actions (Copy, Ask, Export) grouped apart and disabled until there is a summary.
 - The taskbar shows the app's icon also when it runs from source.
+- Smooth mouse-wheel scrolling in the summary and in Ask.
 
 ### Fixed
 - Whisper no longer tries the GPU when the CUDA libraries (cuBLAS 12, cuDNN 9) are missing. Before, it downloaded the 1.6 GB model, failed, and could hang on the next try.
