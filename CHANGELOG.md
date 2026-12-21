@@ -1,0 +1,41 @@
+# Changelog
+
+## 2.0.0 — 2026-12-21
+
+Renamed from Resumidor to **Destil Video**. Settings and history are copied over on first launch.
+
+### Added
+- Welcome screen on first launch, and a **Test connection** button in Settings.
+- **Cancel** a summary at any time (button or Esc).
+- **Summary length** (short, normal, detailed) and **summary language** (the app's, the video's, or one of six languages).
+- **Ask questions** about a summarized video, answered from its transcript and saved in the history.
+- **Export** summaries to Markdown or plain text, and **search** the history.
+- English interface, chosen automatically from the system language.
+- Keyboard shortcuts.
+- Long videos are summarized in parts and then combined.
+- Clear messages for private, age-restricted, members-only, upcoming and live videos, playlists, and network errors.
+- Whisper progress, GPU detection with automatic fallback to the CPU, and a note about the first model download.
+- Update notice when a new release is published on GitHub.
+- Error log, privacy notes, third-party license notices, and a YouTube disclaimer.
+- macOS support in the code and a macOS build script (not yet tested on a Mac).
+- Tests and a GitHub Actions release workflow.
+
+### Changed
+- License changed to MIT.
+- The token-savings estimate now compares against a clean Claude Code session (about 37k tokens of starting context) instead of one measured with many connectors (98k), so it holds for any setup.
+- Claude Code is looked up on `PATH`, `~/.local/bin` and the npm global folder first; the copy bundled with the Claude desktop app is only a last resort.
+
+### Fixed
+- Transcribing videos without captions failed with PyAV 17 and later; PyAV is now pinned below 17.
+
+## 1.2.0 — 2026-12-21
+- Summary history, free re-opening of videos already summarized, and a token-savings estimate.
+
+## 1.1.1 — 2026-12-21
+- The bottom bar is always visible, and the window size follows the screen DPI.
+
+## 1.1.0 — 2026-12-21
+- Settings to connect Claude Code or an Anthropic API key, model choice, and an About dialog with credits.
+
+## 1.0.0 — 2026-12-21
+- First version.

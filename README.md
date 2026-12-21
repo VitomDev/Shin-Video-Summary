@@ -1,54 +1,115 @@
-# Resumidor
+# Destil Video
 
-A minimal Windows app that summarizes YouTube videos. Paste a link, press Enter, get a summary.
+A small desktop app that summarizes YouTube videos. Paste a link, press Enter, get a summary. Then ask questions about the video, export it, or find it later in your history.
 
-## How it works
+![Main window](docs/main.png)
 
-1. **Transcript** – downloads only the video's captions with [yt-dlp](https://github.com/yt-dlp/yt-dlp) (no video download). If the video has no captions, it downloads just the audio and transcribes it locally with [faster-whisper](https://github.com/SYSTRAN/faster-whisper) (GPU if available, CPU otherwise).
-2. **Summary** – sends the transcript to Claude, through the connection chosen in **Ajustes** (Settings):
-   - **Claude Code** (default): runs `claude -p` in a lean mode with no tools, no MCP servers and no plugins, using your Claude subscription. The fixed overhead is about 1.4k tokens, so a 20-minute video costs roughly 12k tokens in total.
-   - **Anthropic API key**: calls the Messages API directly. The key is stored encrypted for the current Windows user (DPAPI) in `%APPDATA%\Resumidor\config.json`.
+## Features
 
-   The model (Haiku, Sonnet or Opus) is also chosen in Settings. Haiku is the default.
+- **Summaries from the transcript.** Reads the video's captions with [yt-dlp](https://github.com/yt-dlp/yt-dlp); the video itself is never downloaded. Videos without captions are transcribed on your computer with [faster-whisper](https://github.com/SYSTRAN/faster-whisper).
+- **Short, normal or detailed** summaries, in the app's language, the video's language, or Spanish, English, French, German, Italian or Portuguese.
+- **Ask about the video.** Questions are answered from the transcript.
+- **History** of every summary, with search. A video you already summarized opens instantly at no cost, whatever form its link takes.
+- **Export** to Markdown or plain text.
+- **Long videos** are summarized in parts and then combined.
+- **Your Claude, your choice:** Claude Code with your Claude account, or an Anthropic API key. Haiku, Sonnet or Opus.
+- **Spanish and English** interface, keyboard shortcuts, cancel at any time.
 
-The status bar shows the elapsed time and tokens used after each run. **Acerca de** (About) shows the version, license and credits.
-
-## History and token savings
-
-Every summary is saved to `%APPDATA%\Resumidor\history.json` (last 500). **Historial** lists them; open one to read it again or delete it. Summarizing a video that is already in the history shows the saved summary at no cost (any link form of the same video counts); press **Resumir** again to redo it.
-
-Each run also shows an **estimate** of the tokens saved compared with doing the same job in a regular Claude session. A regular Claude Code session loads its whole context (system prompt, tools, MCP servers, plugins) before doing anything: about 98k tokens in a one-line test with a default setup. Resumidor's lean call loads about 1.4k (none with the API), so each summary saves roughly 96.6k tokens. It is a conservative floor: a regular session also spends tokens fetching and reading the video page. The History window shows the running totals.
-
-## Requirements
-
-- Windows 10/11 x64
-- One of:
-  - [Claude Code](https://claude.com/claude-code), signed in. Resumidor finds `claude` on `PATH`, in `~/.local/bin`, or the copy bundled with the Claude desktop app. You can also point to `claude.exe` in Settings.
-  - An [Anthropic API key](https://console.anthropic.com/settings/keys).
-- The first video without captions downloads a Whisper model (one time).
+| Settings | History | Ask |
+| --- | --- | --- |
+| ![Settings](docs/settings.png) | ![History](docs/history.png) | ![Ask](docs/ask.png) |
 
 ## Install
 
-Run `Resumidor-Setup-<version>.exe`. It installs per user (no admin rights) and adds a Start menu entry.
+Download the installer from [Releases](https://github.com/VitomDev/destil-video/releases):
 
-## Run from source
+- **Windows 10/11 (x64):** `DestilVideo-Setup-<version>.exe`. Installs per user, no admin rights needed.
+- **macOS:** `DestilVideo-<version>.dmg` (built by CI; see [Build](#build)).
 
-```powershell
-pip install -r requirements.txt
-pythonw resumidor.pyw
-```
+The installer is not code-signed yet, so Windows SmartScreen may warn the first time. Choose *More info → Run anyway*.
 
-## Build the installer
+On first launch, a welcome screen explains what the app sends where and opens Settings to connect Claude.
 
-Requires Python 3.11+ and [Inno Setup 6](https://jrsoftware.org/isinfo.php). Use a clean virtual environment so the bundle stays small.
+## Connecting Claude
+
+Choose one in **Settings**, then press **Test connection**:
+
+- **Claude Code** (your Claude account). Install [Claude Code](https://claude.com/claude-code) and sign in once by running `claude` in a terminal. Destil Video finds it on `PATH`, in `~/.local/bin`, in the npm global folder, or wherever you point it.
+- **Anthropic API key.** Create one in the [Anthropic Console](https://console.anthropic.com/settings/keys). It is stored encrypted: with DPAPI on Windows and in the Keychain on macOS.
+
+Check the terms of your Claude plan or API agreement for how you may use it.
+
+## Token use and the savings estimate
+
+Destil Video calls Claude Code in a lean mode: no tools, no MCP servers, no plugins and a short system prompt. A summary of a 20-minute video uses about 12k tokens, almost all of it the transcript itself.
+
+Each summary also shows an **estimate** of the tokens saved compared with doing the same job in a regular Claude Code session. A clean Claude Code session (built-in tools only, no MCP servers or plugins) loads about 37k tokens of context before doing anything, measured with a one-line prompt; Destil Video's call loads about 1.4k (none with the API). So the estimate is about 35.6k tokens per summary. It is a floor: setups with connectors or plugins load much more, and a regular session also spends tokens fetching and reading the video page. The History window shows the running totals.
+
+## Whisper and GPUs
+
+When a video has no captions, Destil Video downloads only its audio and transcribes it locally. The first time, it downloads a model from Hugging Face:
+
+- With an NVIDIA GPU: `large-v3-turbo` (about 1.6 GB). Requires the CUDA 12 cuBLAS and cuDNN 9 libraries on the system; otherwise it falls back to the CPU.
+- Without a GPU: `small` (about 0.5 GB). Noticeably slower on long videos.
+
+You can turn Whisper off in Settings.
+
+## Keyboard shortcuts
+
+| Keys | Action |
+| --- | --- |
+| Enter | Summarize |
+| Esc | Cancel |
+| Ctrl+L | Go to the link field |
+| Ctrl+S | Export |
+| Ctrl+P | Ask about the video |
+| Ctrl+H | History |
+| Ctrl+, | Settings |
+| F1 | About |
+
+On macOS, use ⌘ instead of Ctrl.
+
+## Privacy
+
+Destil Video has no servers and collects no usage data. See [PRIVACY.md](PRIVACY.md) for exactly what is sent to YouTube, Anthropic, GitHub and Hugging Face, and what is stored on your computer.
+
+## Disclaimer
+
+Destil Video is not affiliated with, endorsed by or sponsored by YouTube, Google or Anthropic. Use it with public videos for personal use; respecting each video's rights and YouTube's terms is the user's responsibility.
+
+## Build
+
+Requires Python 3.11+. Use a clean virtual environment so the bundle stays small.
+
+**Windows** (needs [Inno Setup 6](https://jrsoftware.org/isinfo.php)):
 
 ```powershell
 python -m venv .venv
 .\build.ps1 -Python .venv\Scripts\python.exe
 ```
 
-Output: `dist\Resumidor-Setup-<version>.exe`.
+**macOS:**
+
+```bash
+python3 -m venv .venv
+./build_mac.sh .venv/bin/python
+```
+
+Both scripts install the dependencies, run the tests, regenerate `THIRD_PARTY_NOTICES.md` and build the installer into `dist/`. The [release workflow](.github/workflows/release.yml) does the same on GitHub for every `v*` tag once the repository is public.
+
+Run from source:
+
+```powershell
+pip install -r requirements.txt
+python destil_video.pyw
+```
+
+Run the tests:
+
+```powershell
+python -m unittest discover -s tests -t .
+```
 
 ## License
 
-[MIT NON-AI License](LICENSE).
+[MIT](LICENSE). Bundled third-party software is listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

@@ -1,2 +1,5 @@
 yt-dlp
 faster-whisper
+# PyAV 17+ dropped an argument faster-whisper 1.2.x still passes when decoding audio.
+av>=11,<17
+keyring; sys_platform == "darwin"

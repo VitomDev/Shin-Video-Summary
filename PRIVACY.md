@@ -1,0 +1,24 @@
+# Privacy
+
+Destil Video runs on your computer. It has no servers, no accounts and no analytics.
+
+## What leaves your computer
+
+| Sent to | What | When |
+| --- | --- | --- |
+| YouTube | Requests for the video page, its captions and, when there are no captions, its audio | Every summary |
+| Anthropic | Video title, channel, duration, the first 800 characters of the description, the transcript, and your questions | Every summary and question |
+| GitHub | A request for the latest release version | At startup, if *Tell me about new versions* is on |
+| Hugging Face | A request to download the Whisper model | The first time a video without captions is transcribed |
+
+What Anthropic does with the data depends on how you connect: the terms of your Claude account when you use Claude Code, or your API agreement when you use an API key.
+
+## What is stored on your computer
+
+In the data folder (`%APPDATA%\Destil Video` on Windows, `~/Library/Application Support/Destil Video` on macOS):
+
+- `config.json`: your settings. The API key is encrypted with DPAPI on Windows and kept in the Keychain on macOS.
+- `history.json`: your summaries, their transcripts and your questions (last 500). Delete entries in the History window, or delete the file.
+- `app.log`: an error log, up to about 3 MB, for troubleshooting. It never contains your API key.
+
+Uninstalling the app does not delete this folder; delete it by hand if you want to.

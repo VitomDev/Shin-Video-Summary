@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Builds "Destil Video.app" and DestilVideo-<version>.dmg on macOS.
+# Usage: ./build_mac.sh [python]   (use the python of a clean virtual environment)
+set -euo pipefail
+cd "$(dirname "$0")"
+PY="${1:-python3}"
+VERSION=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' destil/__init__.py)
+echo "Building Destil Video $VERSION for macOS"
+
+"$PY" -m pip install -q --disable-pip-version-check -r requirements.txt pyinstaller pillow
+"$PY" -m unittest discover -s tests -t .
+"$PY" tools/gen_notices.py
+
+# macOS app icon from the PNG.
+ICONSET=build/icon.iconset
+mkdir -p "$ICONSET"
+for s in 16 32 128 256 512; do
+  sips -z $s $s assets/icon.png --out "$ICONSET/icon_${s}x${s}.png" >/dev/null
+  sips -z $((s * 2)) $((s * 2)) assets/icon.png --out "$ICONSET/icon_${s}x${s}@2x.png" >/dev/null
+done
+iconutil -c icns "$ICONSET" -o build/icon.icns
+
+"$PY" -m PyInstaller --noconfirm --clean --windowed --name "Destil Video" \
+  --icon build/icon.icns --osx-bundle-identifier com.vitomdev.destilvideo \
+  --add-data "assets/icon.png:assets" --add-data "THIRD_PARTY_NOTICES.md:." --add-data "LICENSE:." \
+  --collect-data faster_whisper --collect-binaries ctranslate2 \
+  --exclude-module torch --exclude-module tensorflow --exclude-module matplotlib \
+  --exclude-module PIL --exclude-module PyInstaller \
+  destil_video.pyw
+
+hdiutil create -volname "Destil Video" -srcfolder "dist/Destil Video.app" -ov -format UDZO \
+  "dist/DestilVideo-$VERSION.dmg"
+echo "dist/DestilVideo-$VERSION.dmg"

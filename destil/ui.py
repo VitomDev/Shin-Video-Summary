@@ -1,0 +1,728 @@
+"""Tkinter interface."""
+import logging
+import os
+import re
+import subprocess
+import sys
+import threading
+import time
+import tkinter as tk
+import webbrowser
+from tkinter import filedialog, ttk
+
+from . import APP_NAME, AUTHOR, GITHUB_REPO, __version__, core, storage
+from .i18n import t, set_language
+
+log = logging.getLogger("destil")
+IS_WIN, IS_MAC = sys.platform == "win32", sys.platform == "darwin"
+BASE_DIR = getattr(sys, "_MEIPASS", os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+MOD = "Command" if IS_MAC else "Control"
+MOD_LABEL = "⌘" if IS_MAC else "Ctrl+"
+
+BG, FG, MUTED, ACCENT, FIELD = "#16161a", "#e8e8ea", "#8a8a93", "#d97757", "#222228"
+FAMILY = "Segoe UI" if IS_WIN else ("Helvetica Neue" if IS_MAC else "DejaVu Sans")
+FONT, SMALL = (FAMILY, 11), (FAMILY, 9)
+BOLD = (FAMILY + " Semibold", 10) if IS_WIN else (FAMILY, 10, "bold")
+HEAD = (FAMILY + " Semibold", 12) if IS_WIN else (FAMILY, 12, "bold")
+
+CREDITS = [
+    ("yt-dlp", "Unlicense", "https://github.com/yt-dlp/yt-dlp"),
+    ("faster-whisper", "MIT", "https://github.com/SYSTRAN/faster-whisper"),
+    ("CTranslate2", "MIT", "https://github.com/OpenNMT/CTranslate2"),
+    ("PyAV / FFmpeg", "BSD / LGPL", "https://github.com/PyAV-Org/PyAV"),
+    ("ONNX Runtime", "MIT", "https://github.com/microsoft/onnxruntime"),
+    ("Python / Tkinter", "PSF", "https://www.python.org"),
+]
+SHORTCUTS = [("Enter", "sc_run"), ("Esc", "sc_cancel"), (MOD_LABEL + "L", "sc_link"),
+             (MOD_LABEL + "S", "sc_export"), (MOD_LABEL + "P", "sc_ask"), (MOD_LABEL + "H", "sc_history"),
+             (MOD_LABEL + ",", "sc_settings"), ("F1", "sc_about")]
+
+
+def asset(name):
+    return os.path.join(BASE_DIR, "assets", name)
+
+
+def fmt(n):
+    return f"{n:,}".replace(",", ".")
+
+
+def open_path(path):
+    if IS_WIN:
+        os.startfile(path)
+    else:
+        subprocess.Popen(["open" if IS_MAC else "xdg-open", path])
+
+
+def error_text(exc):
+    if isinstance(exc, core.UserError):
+        return t(exc.key, **exc.kw)
+    log.exception("Unexpected error")
+    return t("err_unexpected", detail=str(exc)[:300])
+
+
+def flat_button(parent, text, command, primary=False):
+    bg = parent["bg"]
+    return tk.Button(parent, text=text, command=command, relief="flat", cursor="hand2", bd=0,
+                     bg=ACCENT if primary else bg, fg="white" if primary else MUTED,
+                     activebackground="#c4664a" if primary else bg,
+                     activeforeground="white" if primary else FG, highlightthickness=0,
+                     font=BOLD if primary else SMALL, padx=12 if primary else 6)
+
+
+def set_icon(win):
+    try:
+        if IS_WIN:
+            win.iconbitmap(asset("icon.ico"))
+        else:
+            win._icon = tk.PhotoImage(file=asset("icon.png"))
+            win.iconphoto(True, win._icon)
+    except tk.TclError:
+        pass
+
+
+def combo(parent, choices, current):
+    """Readonly combobox over (value, label) pairs; returns (widget, getter)."""
+    labels = [label for _, label in choices]
+    var = tk.StringVar(value=next((label for v, label in choices if v == current), labels[0]))
+    box = ttk.Combobox(parent, textvariable=var, values=labels, state="readonly",
+                       width=max(len(label) for label in labels) + 2)
+    return box, lambda: next(v for v, label in choices if label == var.get())
+
+
+class Dialog(tk.Toplevel):
+    def __init__(self, master, title):
+        super().__init__(master, bg=BG, padx=20, pady=18)
+        self.title(title)
+        self.resizable(False, False)
+        self.transient(master)
+        set_icon(self)
+        self.bind("<Escape>", lambda e: self.destroy())
+
+    def show(self):
+        self.update_idletasks()
+        m = self.master
+        x = m.winfo_rootx() + max(0, (m.winfo_width() - self.winfo_width()) // 2)
+        y = m.winfo_rooty() + max(0, (m.winfo_height() - self.winfo_height()) // 3)
+        self.geometry(f"+{x}+{y}")
+        self.grab_set()
+        self.focus_set()
+
+    def label(self, parent, text, **kw):
+        kw.setdefault("fg", FG)
+        kw.setdefault("font", FONT)
+        return tk.Label(parent, text=text, bg=BG, anchor="w", justify="left", **kw)
+
+    def link(self, parent, text, action):
+        lbl = tk.Label(parent, text=text, bg=BG, fg=ACCENT, font=SMALL, cursor="hand2", anchor="w")
+        lbl.bind("<Button-1>", lambda e: action())
+        return lbl
+
+
+class WelcomeDialog(Dialog):
+    def __init__(self, app):
+        super().__init__(app, t("welcome_title"))
+        self.app = app
+        png = asset("icon.png")
+        if os.path.isfile(png):
+            self.logo = tk.PhotoImage(file=png).subsample(8)
+            tk.Label(self, image=self.logo, bg=BG).pack()
+        self.label(self, t("welcome_title"), font=(FAMILY, 15)).pack(pady=(6, 10))
+        for key in ("welcome_what", "welcome_needs", "welcome_whisper", "welcome_privacy", "notice_youtube"):
+            self.label(self, t(key), font=(FAMILY, 10), wraplength=520).pack(anchor="w", pady=4)
+        row = tk.Frame(self, bg=BG)
+        row.pack(fill="x", pady=(14, 0))
+        flat_button(row, t("welcome_start"), self.start, primary=True).pack(side="right", ipady=2)
+        self.protocol("WM_DELETE_WINDOW", self.start)
+        self.show()
+
+    def start(self):
+        self.app.cfg["welcomed"] = True
+        storage.save_config(self.app.cfg)
+        self.destroy()
+        SettingsDialog(self.app)
+
+
+class SettingsDialog(Dialog):
+    def __init__(self, app):
+        super().__init__(app, t("settings"))
+        self.app, cfg = app, app.cfg
+        self.backend = tk.StringVar(value=cfg["backend"])
+        self.path = tk.StringVar(value=cfg["claude_path"])
+        self.key = tk.StringVar(value=cfg["api_key"])
+        self.whisper = tk.BooleanVar(value=cfg["use_whisper"])
+        self.updates = tk.BooleanVar(value=cfg["check_updates"])
+        g = tk.Frame(self, bg=BG)
+        g.pack(fill="both")
+        r = 0
+
+        self.label(g, t("connection"), font=HEAD).grid(row=r, column=0, columnspan=3, sticky="w"); r += 1
+        opts = dict(bg=BG, fg=FG, selectcolor=FIELD, activebackground=BG, activeforeground=FG, font=FONT,
+                    anchor="w", command=self.refresh, highlightthickness=0)
+        tk.Radiobutton(g, text=t("backend_cli"), variable=self.backend, value="cli", **opts).grid(
+            row=r, column=0, columnspan=3, sticky="w", pady=(8, 0)); r += 1
+        self.path_entry = self.entry(g, self.path, r)
+        self.browse = flat_button(g, t("browse"), self.pick_exe)
+        self.browse.grid(row=r, column=2, padx=(6, 0)); r += 1
+        self.detected = self.label(g, "", fg=MUTED, font=SMALL)
+        self.detected.grid(row=r, column=0, columnspan=3, sticky="w", padx=(24, 0)); r += 1
+        tk.Radiobutton(g, text=t("backend_api"), variable=self.backend, value="api", **opts).grid(
+            row=r, column=0, columnspan=3, sticky="w", pady=(10, 0)); r += 1
+        self.key_entry = self.entry(g, self.key, r, show="•")
+        self.get_key = flat_button(g, t("get_key"), lambda: webbrowser.open("https://console.anthropic.com/settings/keys"))
+        self.get_key.grid(row=r, column=2, padx=(6, 0)); r += 1
+        self.label(g, t("key_safe") if storage.secrets_are_encrypted() else t("key_plain"), fg=MUTED,
+                   font=SMALL).grid(row=r, column=0, columnspan=3, sticky="w", padx=(24, 0)); r += 1
+        test_row = tk.Frame(g, bg=BG)
+        test_row.grid(row=r, column=0, columnspan=3, sticky="w", padx=(18, 0), pady=(8, 0)); r += 1
+        flat_button(test_row, t("test_connection"), self.test).pack(side="left")
+        self.test_result = self.label(test_row, "", fg=MUTED, font=SMALL)
+        self.test_result.pack(side="left", padx=(6, 0))
+
+        self.label(g, t("summary"), font=HEAD).grid(row=r, column=0, columnspan=3, sticky="w", pady=(16, 6)); r += 1
+        grid = tk.Frame(g, bg=BG)
+        grid.grid(row=r, column=0, columnspan=3, sticky="w", padx=(24, 0)); r += 1
+        self.model_box, self.model = combo(grid, [(k, t("model_" + k)) for k in core.MODELS], cfg["model"])
+        self.length_box, self.length = combo(grid, [(k, t("length_" + k)) for k in core.LENGTHS], cfg["length"])
+        langs = [("app", t("lang_app")), ("video", t("lang_video"))] + [(k, t("lang_" + k)) for k in core.LANGUAGE_NAMES]
+        self.slang_box, self.slang = combo(grid, langs, cfg["summary_lang"])
+        for i, (text, box) in enumerate(((t("model"), self.model_box), (t("length"), self.length_box),
+                                         (t("summary_lang"), self.slang_box))):
+            self.label(grid, text, font=(FAMILY, 10)).grid(row=i, column=0, sticky="w", pady=3)
+            box.grid(row=i, column=1, sticky="w", padx=(12, 0), pady=3)
+
+        self.label(g, t("app"), font=HEAD).grid(row=r, column=0, columnspan=3, sticky="w", pady=(16, 6)); r += 1
+        app_grid = tk.Frame(g, bg=BG)
+        app_grid.grid(row=r, column=0, columnspan=3, sticky="w", padx=(24, 0)); r += 1
+        self.ui_box, self.ui_lang = combo(app_grid, [("es", "Español"), ("en", "English")], cfg["ui_lang"])
+        self.label(app_grid, t("ui_lang"), font=(FAMILY, 10)).grid(row=0, column=0, sticky="w")
+        self.ui_box.grid(row=0, column=1, sticky="w", padx=(12, 0))
+        self.label(app_grid, t("restart_note"), fg=MUTED, font=SMALL).grid(row=0, column=2, sticky="w", padx=(8, 0))
+        check = dict(bg=BG, fg=FG, selectcolor=FIELD, activebackground=BG, activeforeground=FG,
+                     font=(FAMILY, 10), anchor="w", highlightthickness=0)
+        tk.Checkbutton(app_grid, text=t("use_whisper"), variable=self.whisper, **check).grid(
+            row=1, column=0, columnspan=3, sticky="w", pady=(6, 0))
+        tk.Checkbutton(app_grid, text=t("check_updates"), variable=self.updates, **check).grid(
+            row=2, column=0, columnspan=3, sticky="w")
+        self.link(app_grid, t("open_data"), lambda: open_path(storage.data_dir())).grid(
+            row=3, column=0, columnspan=3, sticky="w", pady=(6, 0))
+
+        row = tk.Frame(self, bg=BG)
+        row.pack(fill="x", pady=(18, 0))
+        flat_button(row, t("save"), self.save, primary=True).pack(side="right", ipady=2)
+        flat_button(row, t("cancel"), self.destroy).pack(side="right", padx=(0, 6))
+        self.refresh()
+        self.show()
+
+    def entry(self, parent, var, row, **kw):
+        e = tk.Entry(parent, textvariable=var, bg=FIELD, fg=FG, insertbackground=FG, relief="flat",
+                     font=(FAMILY, 10), width=46, disabledbackground="#1c1c21", **kw)
+        e.grid(row=row, column=0, columnspan=2, sticky="we", padx=(24, 0), pady=(4, 0), ipady=4)
+        return e
+
+    def pick_exe(self):
+        types = [("claude", "claude.exe claude.cmd")] if IS_WIN else [("claude", "claude")]
+        f = filedialog.askopenfilename(parent=self, title=t("pick_claude"), filetypes=types)
+        if f:
+            self.path.set(f)
+            self.refresh()
+
+    def refresh(self):
+        cli = self.backend.get() == "cli"
+        for w in (self.path_entry, self.browse):
+            w.config(state="normal" if cli else "disabled")
+        for w in (self.key_entry, self.get_key):
+            w.config(state="disabled" if cli else "normal")
+        found = core.find_claude(self.path.get().strip())
+        if found and len(found) > 60:
+            found = found[:22] + "…" + found[-36:]
+        self.detected.config(text=t("detected", path=found) if found else t("not_found"))
+
+    def values(self):
+        return dict(backend=self.backend.get(), model=self.model(), claude_path=self.path.get().strip(),
+                    api_key=self.key.get().strip(), length=self.length(), summary_lang=self.slang(),
+                    use_whisper=self.whisper.get(), check_updates=self.updates.get())
+
+    def test(self):
+        cfg = dict(self.app.cfg, **self.values())
+        self.test_result.config(text=t("testing"), fg=MUTED)
+
+        def work():
+            try:
+                core.test_connection(cfg, core.CancelToken())
+                msg, color = t("test_ok"), "#7bc47f"
+            except Exception as e:
+                msg, color = error_text(e), "#e07a6a"
+            self.after(0, lambda: self.winfo_exists() and self.test_result.config(text=msg, fg=color))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def save(self):
+        old_lang = self.app.cfg["ui_lang"]
+        self.app.cfg.update(self.values(), ui_lang=self.ui_lang())
+        storage.save_config(self.app.cfg)
+        self.app.length_set(self.app.cfg["length"])
+        self.app.set_status(t("saved_restart") if self.app.cfg["ui_lang"] != old_lang else t("saved"))
+        self.destroy()
+
+
+class AboutDialog(Dialog):
+    def __init__(self, app):
+        super().__init__(app, t("about_title"))
+        png = asset("icon.png")
+        if os.path.isfile(png):
+            self.logo = tk.PhotoImage(file=png).subsample(8)
+            tk.Label(self, image=self.logo, bg=BG).pack()
+        self.label(self, APP_NAME, font=(FAMILY, 16)).pack(pady=(6, 0))
+        self.label(self, t("version", v=__version__), fg=MUTED, font=SMALL).pack()
+        self.label(self, t("tagline"), font=(FAMILY, 10)).pack(pady=(10, 0))
+        self.label(self, f"© 2026 {AUTHOR} · {t('license_mit')}", fg=MUTED, font=SMALL).pack(pady=(2, 4))
+        self.label(self, t("notice_youtube"), fg=MUTED, font=SMALL, wraplength=440).pack(pady=(0, 10))
+
+        cols = tk.Frame(self, bg=BG)
+        cols.pack(fill="x")
+        left, right = tk.Frame(cols, bg=BG), tk.Frame(cols, bg=BG)
+        left.pack(side="left", anchor="n", padx=(0, 28))
+        right.pack(side="left", anchor="n")
+        self.label(left, t("credits"), font=(FAMILY, 11)).pack(anchor="w")
+        for name, lic, url in CREDITS:
+            self.link(left, f"{name}  ·  {lic}", lambda u=url: webbrowser.open(u)).pack(anchor="w", pady=1)
+        self.label(left, t("credits_claude"), fg=MUTED, font=SMALL, wraplength=230).pack(anchor="w", pady=(4, 0))
+        self.label(right, t("shortcuts"), font=(FAMILY, 11)).grid(row=0, column=0, columnspan=2, sticky="w")
+        for i, (keys, key) in enumerate(SHORTCUTS, 1):
+            self.label(right, keys, fg=FG, font=SMALL).grid(row=i, column=0, sticky="w", padx=(0, 12))
+            self.label(right, t(key), fg=MUTED, font=SMALL).grid(row=i, column=1, sticky="w")
+
+        links = tk.Frame(self, bg=BG)
+        links.pack(fill="x", pady=(12, 0))
+        self.link(links, t("privacy"), lambda: PrivacyDialog(app)).pack(side="left")
+        self.link(links, t("notices"), self.open_notices).pack(side="left", padx=14)
+        self.link(links, t("open_log"), lambda: open_path(storage.log_file())).pack(side="left")
+        flat_button(self, t("close"), self.destroy, primary=True).pack(pady=(14, 0), ipady=2)
+        self.show()
+
+    def open_notices(self):
+        path = os.path.join(BASE_DIR, "THIRD_PARTY_NOTICES.md")
+        if os.path.isfile(path):
+            open_path(path)
+        else:
+            webbrowser.open(f"https://github.com/{GITHUB_REPO}/blob/main/THIRD_PARTY_NOTICES.md")
+
+
+class PrivacyDialog(Dialog):
+    def __init__(self, app):
+        super().__init__(app, t("privacy"))
+        self.label(self, t("privacy"), font=HEAD).pack(anchor="w")
+        self.label(self, t("privacy_text", folder=storage.data_dir()), font=(FAMILY, 10),
+                   wraplength=520).pack(anchor="w", pady=(8, 0))
+        flat_button(self, t("close"), self.destroy, primary=True).pack(anchor="e", pady=(14, 0), ipady=2)
+        self.show()
+
+
+class HistoryDialog(Dialog):
+    def __init__(self, app):
+        super().__init__(app, t("history"))
+        self.app = app
+        self.items = storage.load_history()
+        self.view = []
+        self.label(self, t("history"), font=HEAD).pack(anchor="w")
+        self.totals = self.label(self, "", fg=MUTED, font=SMALL)
+        self.totals.pack(anchor="w", pady=(2, 8))
+        self.query = tk.StringVar()
+        search = tk.Entry(self, textvariable=self.query, bg=FIELD, fg=FG, insertbackground=FG, relief="flat",
+                          font=(FAMILY, 10))
+        search.pack(fill="x", ipady=5, pady=(0, 8))
+        self.placeholder(search, t("search"))
+        self.query.trace_add("write", lambda *a: self.fill())
+
+        box = tk.Frame(self, bg=FIELD)
+        box.pack(fill="both", expand=True)
+        self.list = tk.Listbox(box, bg=FIELD, fg=FG, selectbackground=ACCENT, selectforeground="white",
+                               relief="flat", highlightthickness=0, activestyle="none",
+                               font=(FAMILY, 10), width=72, height=14)
+        scroll = ttk.Scrollbar(box, orient="vertical", command=self.list.yview)
+        self.list.config(yscrollcommand=scroll.set)
+        self.list.pack(side="left", fill="both", expand=True, padx=(8, 0), pady=6)
+        scroll.pack(side="right", fill="y")
+        self.list.bind("<Double-Button-1>", lambda e: self.open())
+        self.list.bind("<Return>", lambda e: self.open())
+        self.list.bind("<Delete>", lambda e: self.delete())
+
+        row = tk.Frame(self, bg=BG)
+        row.pack(fill="x", pady=(12, 0))
+        flat_button(row, t("delete"), self.delete).pack(side="left")
+        flat_button(row, t("open"), self.open, primary=True).pack(side="right", ipady=2)
+        flat_button(row, t("close"), self.destroy).pack(side="right", padx=(0, 6))
+        self.fill()
+        self.show()
+        self.list.focus_set()
+
+    def placeholder(self, entry, text):
+        def show(_=None):
+            if not self.query.get():
+                entry.config(fg=MUTED)
+                entry.insert(0, text)
+                self._ph = True
+
+        def hide(_=None):
+            if getattr(self, "_ph", False):
+                self._ph = False
+                entry.delete(0, "end")
+                entry.config(fg=FG)
+
+        entry.bind("<FocusIn>", hide)
+        entry.bind("<FocusOut>", show)
+        self._ph_text = text
+        show()
+
+    def fill(self):
+        q = "" if getattr(self, "_ph", False) else self.query.get().strip().lower()
+        self.view = [it for it in self.items if not q or q in
+                     " ".join((it.get("title", ""), it.get("channel", ""), it.get("summary", ""))).lower()]
+        self.list.delete(0, "end")
+        for it in self.view:
+            self.list.insert("end", f"  {it['date']}   {it['title']}  ·  {it['channel']}")
+        if self.view:
+            self.list.selection_set(0)
+        n = len(self.items)
+        used = sum(it.get("tokens", 0) for it in self.items)
+        saved = sum(it.get("saved", 0) for it in self.items)
+        self.totals.config(text=t("history_totals", n=n, s=t("plural_one") if n == 1 else t("plural_s"),
+                                  used=fmt(used), saved=fmt(saved)))
+
+    def selected(self):
+        sel = self.list.curselection()
+        return self.view[sel[0]] if sel else None
+
+    def open(self):
+        it = self.selected()
+        if it:
+            self.app.show_entry(it)
+            self.destroy()
+
+    def delete(self):
+        it = self.selected()
+        if not it:
+            return
+        i = self.list.curselection()[0]
+        self.items = [x for x in self.items if x is not it]
+        storage.save_history(self.items)
+        self.fill()
+        if self.view:
+            self.list.selection_clear(0, "end")
+            self.list.selection_set(min(i, len(self.view) - 1))
+
+
+class AskDialog(Dialog):
+    def __init__(self, app, entry):
+        super().__init__(app, t("ask_title"))
+        self.app, self.entry, self.token = app, entry, None
+        self.resizable(True, True)
+        self.label(self, entry["title"], font=(FAMILY, 11), wraplength=600).pack(anchor="w")
+        self.label(self, t("ask_hint"), fg=MUTED, font=SMALL).pack(anchor="w", pady=(2, 8))
+        row = tk.Frame(self, bg=BG)
+        row.pack(fill="x")
+        self.question = tk.Entry(row, bg=FIELD, fg=FG, insertbackground=FG, relief="flat", font=FONT)
+        self.question.pack(side="left", fill="x", expand=True, ipady=6, padx=(0, 8))
+        self.question.bind("<Return>", lambda e: self.ask())
+        self.btn = flat_button(row, t("ask"), self.ask, primary=True)
+        self.btn.pack(side="left", ipady=3)
+        self.out = tk.Text(self, bg=FIELD, fg=FG, relief="flat", wrap="word", font=(FAMILY, 10),
+                           width=70, height=16, padx=12, pady=10, spacing3=4)
+        self.out.pack(fill="both", expand=True, pady=(10, 0))
+        self.out.tag_config("q", foreground=ACCENT)
+        self.status = self.label(self, "", fg=MUTED, font=SMALL)
+        self.status.pack(anchor="w", pady=(6, 0))
+        for qa in entry.get("qa", []):
+            self.append(qa["q"], qa["a"])
+        self.protocol("WM_DELETE_WINDOW", self.close)
+        self.show()
+        self.question.focus_set()
+
+    def append(self, q, a):
+        self.out.insert("end", q + "\n", "q")
+        self.out.insert("end", a + "\n\n")
+        self.out.see("end")
+
+    def ask(self):
+        q = self.question.get().strip()
+        if not q or self.token:
+            return
+        self.token = core.CancelToken()
+        self.btn.config(state="disabled")
+        self.status.config(text=t("thinking"))
+        token, cfg = self.token, dict(self.app.cfg)
+
+        def work():
+            try:
+                if not self.entry.get("transcript"):
+                    _, self.entry["transcript"] = core.get_transcript(
+                        self.entry["url"], lambda *a, **k: None, token, cfg["use_whisper"])
+                answer, used = core.ask(self.entry, q, cfg, token)
+                result = (answer, t("answer_tokens", tokens=fmt(used)), used)
+            except core.Cancelled:
+                return
+            except Exception as e:
+                result = (None, error_text(e), 0)
+            self.after(0, self.done, q, *result)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def done(self, q, answer, msg, used):
+        self.token = None
+        if not self.winfo_exists():
+            return
+        self.btn.config(state="normal")
+        self.status.config(text=msg)
+        if answer:
+            self.question.delete(0, "end")
+            self.append(q, answer)
+            self.entry.setdefault("qa", []).append({"q": q, "a": answer})
+            self.entry["tokens"] = self.entry.get("tokens", 0) + used
+            storage.upsert_history(self.entry)
+
+    def close(self):
+        if self.token:
+            self.token.cancel()
+        self.destroy()
+
+
+class App(tk.Tk):
+    def __init__(self):
+        if IS_WIN:
+            try:  # crisp text on high-DPI screens
+                import ctypes
+                ctypes.windll.shcore.SetProcessDpiAwareness(1)
+            except (AttributeError, OSError):
+                pass
+        super().__init__()
+        self.cfg = storage.load_config()
+        set_language(self.cfg["ui_lang"])
+        self.title(APP_NAME)
+        scale = self.winfo_fpixels("1i") / 96 if IS_WIN else 1  # window size follows the screen's DPI
+        self.geometry(f"{int(820 * scale)}x{int(640 * scale)}")
+        self.minsize(int(560 * scale), int(380 * scale))
+        self.configure(bg=BG)
+        set_icon(self)
+        self.report_callback_exception = lambda *exc: log.error("UI error", exc_info=exc)
+        self.style()
+
+        self.token = None  # CancelToken of the running job
+        self.current = None  # history entry on screen
+        self.shown_key = None  # pressing Resumir again on a video from history redoes it
+
+        top = tk.Frame(self, bg=BG)
+        top.pack(fill="x", padx=16, pady=(16, 8))
+        self.url = tk.Entry(top, bg=FIELD, fg=FG, insertbackground=FG, relief="flat", font=FONT)
+        self.url.pack(side="left", fill="x", expand=True, ipady=7, padx=(0, 8))
+        self.url.bind("<Return>", lambda e: self.run())
+        self.length_box, self.length = combo(top, [(k, t("length_" + k)) for k in core.LENGTHS],
+                                             self.cfg["length"])
+        self.length_box.pack(side="left", padx=(0, 8), ipady=3)
+        self.btn = flat_button(top, t("summarize"), self.run, primary=True)
+        self.btn.pack(side="left", ipady=4)
+
+        bottom = tk.Frame(self, bg=BG)  # packed before the text box so it is never pushed out of view
+        bottom.pack(side="bottom", fill="x", padx=16, pady=(6, 12))
+        self.out = tk.Text(self, bg=FIELD, fg=FG, relief="flat", wrap="word", font=FONT, height=1,
+                           padx=14, pady=12, spacing1=2, spacing3=4, insertbackground=FG)
+        self.out.pack(fill="both", expand=True, padx=16)
+
+        self.status = tk.Label(bottom, text=t("hint"), bg=BG, fg=MUTED, font=SMALL, anchor="w")
+        self.status.pack(side="left")
+        self.update_link = tk.Label(bottom, text="", bg=BG, fg=ACCENT, font=SMALL, cursor="hand2")
+        for text, cmd in ((t("about"), self.about), (t("settings"), self.settings), (t("history"), self.history),
+                          (t("export"), self.export), (t("ask"), self.ask), (t("copy"), self.copy)):
+            flat_button(bottom, text, cmd).pack(side="right")
+        self.bar = ttk.Progressbar(bottom, mode="indeterminate", length=90)
+
+        for seq, fn in ((f"<{MOD}-l>", self.focus_url), (f"<{MOD}-s>", self.export), (f"<{MOD}-p>", self.ask),
+                        (f"<{MOD}-h>", self.history), (f"<{MOD}-comma>", self.settings), ("<F1>", self.about),
+                        ("<Escape>", self.cancel)):
+            self.bind(seq, lambda e, f=fn: (f(), "break")[1])
+
+        try:  # paste a link from the clipboard on start
+            clip = self.clipboard_get()
+            if "youtu" in clip:
+                self.url.insert(0, clip.strip())
+        except tk.TclError:
+            pass
+        self.url.focus_set()
+        if self.cfg["check_updates"]:
+            threading.Thread(target=self.look_for_update, daemon=True).start()
+        if not self.cfg["welcomed"]:
+            self.after(300, lambda: WelcomeDialog(self))
+
+    def style(self):
+        s = ttk.Style(self)
+        s.theme_use("clam")
+        s.configure("TCombobox", fieldbackground=FIELD, background=FIELD, foreground=FG, arrowcolor=FG,
+                    bordercolor=FIELD, lightcolor=FIELD, darkcolor=FIELD, padding=4)
+        s.map("TCombobox", fieldbackground=[("readonly", FIELD)], foreground=[("readonly", FG)],
+              selectbackground=[("readonly", FIELD)], selectforeground=[("readonly", FG)])
+        self.option_add("*TCombobox*Listbox.background", FIELD)
+        self.option_add("*TCombobox*Listbox.foreground", FG)
+        self.option_add("*TCombobox*Listbox.selectBackground", ACCENT)
+        s.configure("Horizontal.TProgressbar", background=ACCENT, troughcolor=FIELD, bordercolor=BG,
+                    lightcolor=ACCENT, darkcolor=ACCENT)
+        s.configure("Vertical.TScrollbar", background="#33333b", troughcolor=FIELD, bordercolor=FIELD,
+                    lightcolor="#33333b", darkcolor="#33333b", arrowcolor=MUTED, gripcount=0)
+        s.map("Vertical.TScrollbar", background=[("active", "#44444d")])
+
+    # ----- small actions -----
+
+    def set_status(self, msg):
+        self.after(0, lambda: self.status.config(text=msg))
+
+    def status_cb(self, key, **kw):
+        self.set_status(t(key, **kw))
+
+    def focus_url(self):
+        self.url.focus_set()
+        self.url.select_range(0, "end")
+
+    def length_set(self, value):
+        self.length_box.set(t("length_" + value))
+
+    def copy(self):
+        self.clipboard_clear()
+        self.clipboard_append(self.out.get("1.0", "end").strip())
+        self.set_status(t("copied"))
+
+    def about(self):
+        AboutDialog(self)
+
+    def settings(self):
+        SettingsDialog(self)
+
+    def history(self):
+        HistoryDialog(self)
+
+    def ask(self):
+        if not self.current:
+            self.set_status(t("ask_first"))
+            return
+        AskDialog(self, self.current)
+
+    def export(self):
+        it = self.current
+        if not it:
+            self.set_status(t("export_first"))
+            return
+        name = re.sub(r'[\\/:*?"<>|]+', "", it["title"])[:80].strip() or "summary"
+        path = filedialog.asksaveasfilename(parent=self, title=t("export"), initialfile=name,
+                                            defaultextension=".md",
+                                            filetypes=[("Markdown", "*.md"), (t("text_file"), "*.txt")])
+        if not path:
+            return
+        md = path.lower().endswith(".md")
+        lines = [("# " if md else "") + it["title"], "",
+                 f"{it['channel']} · {it['duration']} · {it['url']}", "", it["summary"]]
+        if it.get("qa"):
+            lines += ["", ("## " if md else "") + t("questions"), ""]
+            for qa in it["qa"]:
+                lines += [("**" + qa["q"] + "**") if md else qa["q"], qa["a"], ""]
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("\n".join(lines).rstrip() + "\n")
+        self.set_status(t("exported", name=os.path.basename(path)))
+
+    def look_for_update(self):
+        found = core.check_update()
+        if found:
+            version, url = found
+            self.after(0, lambda: self.show_update(version, url))
+
+    def show_update(self, version, url):
+        self.update_link.config(text=t("update_available", v=version))
+        self.update_link.bind("<Button-1>", lambda e: webbrowser.open(url))
+        self.update_link.pack(side="left", padx=(10, 0))
+
+    # ----- summarizing -----
+
+    def show_text(self, text):
+        self.out.delete("1.0", "end")
+        self.out.insert("1.0", text)
+        self.out.see("1.0")
+
+    def show_entry(self, it, msg=None):
+        self.url.delete(0, "end")
+        self.url.insert(0, it["url"])
+        self.show_text(f"{it['title']}\n{it['channel']} · {it['duration']}\n\n{it['summary']}")
+        self.current, self.shown_key = it, it["key"]
+        self.status.config(text=msg or t("from_history", date=it["date"]))
+
+    def busy(self, on):
+        self.btn.config(text=t("cancel") if on else t("summarize"), command=self.cancel if on else self.run)
+        if on:
+            self.bar.pack(side="right", padx=8)
+            self.bar.start(12)
+        else:
+            self.bar.stop()
+            self.bar.pack_forget()
+
+    def run(self):
+        link = self.url.get().strip()
+        if not link or self.token:
+            return
+        key = core.video_key(link)
+        cached = next((it for it in storage.load_history() if it.get("key") == key), None)
+        if cached and self.shown_key != key:  # already summarized: free, unless asked again
+            self.show_entry(cached, t("already_saved"))
+            return
+        if self.cfg["backend"] == "api" and not self.cfg["api_key"] or \
+                self.cfg["backend"] == "cli" and not core.find_claude(self.cfg["claude_path"]):
+            self.set_status(t("err_no_key" if self.cfg["backend"] == "api" else "err_no_claude"))
+            SettingsDialog(self)
+            return
+        self.token = core.CancelToken()
+        self.out.delete("1.0", "end")
+        self.busy(True)
+        threading.Thread(target=self.work, args=(link, key, self.length(), self.token), daemon=True).start()
+
+    def cancel(self):
+        if self.token:
+            self.token.cancel()
+            self.token = None
+            self.busy(False)
+            self.status.config(text=t("cancelled"))
+
+    def work(self, link, key, length, token):
+        t0 = time.time()
+        cfg = dict(self.cfg)
+        try:
+            info, text = core.get_transcript(link, self.status_cb, token, cfg["use_whisper"])
+            summary, tokens = core.summarize(info, text, cfg, length, token, self.status_cb)
+            saved = core.estimated_savings(cfg["backend"])
+            entry = {"key": key, "url": link, "title": info.get("title") or "",
+                     "channel": info.get("channel") or info.get("uploader") or "",
+                     "duration": info.get("duration_string") or "", "date": time.strftime("%d/%m/%Y %H:%M"),
+                     "model": cfg["model"], "length": length, "tokens": tokens, "saved": saved,
+                     "summary": summary, "transcript": text, "qa": []}
+            msg = t("done", secs=f"{time.time() - t0:.0f}", tokens=fmt(tokens), saved=fmt(saved))
+            result = (entry, None, msg)
+        except core.Cancelled:
+            return
+        except Exception as e:
+            result = (None, error_text(e), t("failed"))
+        self.after(0, self.done, token, *result)
+
+    def done(self, token, entry, error, msg):
+        if token is not self.token:  # cancelled meanwhile
+            return
+        self.token = None
+        self.busy(False)
+        if entry:
+            storage.upsert_history(entry)
+            self.show_entry(entry, msg)
+        else:
+            self.show_text(error)
+            self.status.config(text=msg)
+
+
+def main():
+    storage.setup_logging()
+    try:
+        storage.migrate_legacy()
+    except OSError:
+        log.exception("Migration failed")
+    log.info("%s %s starting", APP_NAME, __version__)
+    App().mainloop()

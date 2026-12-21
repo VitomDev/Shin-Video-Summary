@@ -1,0 +1,216 @@
+"""Interface strings in Spanish and English."""
+
+STRINGS = {
+    "es": {
+        # main window
+        "hint": "Pega un enlace de YouTube y pulsa Intro.",
+        "summarize": "Resumir", "cancel": "Cancelar", "copy": "Copiar", "ask": "Preguntar",
+        "export": "Exportar", "history": "Historial", "settings": "Ajustes", "about": "Acerca de",
+        "copied": "Copiado.", "cancelled": "Cancelado.", "failed": "Ha fallado.",
+        "done": "Listo en {secs} s · {tokens} tokens · ~{saved} ahorrados (estimado)",
+        "from_history": "Del historial ({date}) · 0 tokens",
+        "already_saved": "Ya lo tenías en el historial · 0 tokens · pulsa Resumir otra vez para rehacerlo",
+        "update_available": "Nueva versión {v} disponible",
+        "ask_first": "Resume un vídeo primero para poder preguntar sobre él.",
+        "export_first": "Resume un vídeo primero para poder exportarlo.",
+        "exported": "Guardado como {name}.", "text_file": "Texto", "questions": "Preguntas",
+        "length_short": "Corto", "length_normal": "Normal", "length_detailed": "Detallado",
+        # progress
+        "st_reading": "Leyendo el vídeo…",
+        "st_audio": "No tiene subtítulos: descargando el audio…",
+        "st_whisper_gpu": "Preparando Whisper con la GPU (la primera vez descarga unos 1,6 GB)…",
+        "st_whisper_cpu": "Preparando Whisper sin GPU, irá más lento (la primera vez descarga unos 0,5 GB)…",
+        "st_transcribing": "Transcribiendo con Whisper… {pct} %",
+        "st_summarizing": "Resumiendo…",
+        "st_part": "Vídeo largo: resumiendo la parte {i} de {n}…",
+        "st_combining": "Uniendo las partes…",
+        # errors
+        "err_private": "Este vídeo es privado.",
+        "err_age": "Este vídeo tiene restricción de edad y YouTube pide iniciar sesión para verlo.",
+        "err_members": "Este vídeo es solo para miembros del canal.",
+        "err_upcoming": "Este vídeo todavía no se ha emitido.",
+        "err_live": "Es un directo en curso. Prueba cuando termine.",
+        "err_playlist": "Es una lista de reproducción. Pega el enlace de un vídeo.",
+        "err_url": "Eso no parece un enlace de YouTube.",
+        "err_network": "No hay conexión o el servidor no responde. Revisa tu conexión a internet.",
+        "err_unavailable": "El vídeo no está disponible.",
+        "err_youtube": "YouTube no ha devuelto el vídeo. Si pasa con todos, puede que YouTube haya cambiado: "
+                       "busca una actualización de Destil Video.",
+        "err_no_captions": "El vídeo no tiene subtítulos y Whisper está desactivado en Ajustes.",
+        "err_cli_login": "Claude Code no tiene la sesión iniciada. Ábrelo en una terminal con «claude» e inicia sesión.",
+        "err_cli": "Claude Code ha fallado: {detail}",
+        "err_api_key": "La clave de la API no es válida.",
+        "err_api_rate": "La API de Anthropic ha limitado las peticiones. Espera un poco y vuelve a probar.",
+        "err_api": "API de Anthropic: {detail}",
+        "err_no_key": "Falta la clave de la API. Añádela en Ajustes.",
+        "err_no_claude": "No encuentro Claude Code. Indica dónde está en Ajustes o usa una clave de API.",
+        "err_unexpected": "Error inesperado: {detail}\nLos detalles están en el registro (Acerca de > Registro).",
+        # welcome
+        "welcome_title": "Bienvenido a Destil Video",
+        "welcome_what": "Pega un enlace de YouTube y Destil Video te da un resumen del vídeo. Lee sus subtítulos, "
+                        "no descarga el vídeo, y el resumen lo hace Claude, de Anthropic.",
+        "welcome_needs": "Necesitas una de estas dos cosas: Claude Code instalado con tu cuenta, o una clave de la "
+                         "API de Anthropic. Lo eliges ahora en Ajustes, y puedes probar la conexión allí.",
+        "welcome_whisper": "Si un vídeo no tiene subtítulos, se transcribe en tu equipo con Whisper. La primera vez "
+                           "descarga un modelo (unos 1,6 GB con GPU NVIDIA o 0,5 GB sin ella).",
+        "welcome_privacy": "Solo se envían a Anthropic el título, la descripción y la transcripción. El historial y "
+                           "los ajustes se quedan en tu equipo.",
+        "welcome_start": "Configurar la conexión",
+        "notice_youtube": "Destil Video no está afiliado a YouTube ni a Anthropic. Úsalo con vídeos públicos y para "
+                          "uso personal; respetar los derechos de cada vídeo es responsabilidad de quien lo usa.",
+        # settings
+        "connection": "Conexión con Claude",
+        "backend_cli": "Claude Code (tu cuenta de Claude)",
+        "backend_api": "Clave de la API de Anthropic",
+        "browse": "Buscar…", "get_key": "Conseguir clave", "pick_claude": "Selecciona el ejecutable de Claude Code",
+        "key_safe": "La clave se guarda cifrada en este equipo.",
+        "key_plain": "En este sistema la clave se guarda sin cifrar en la carpeta de datos.",
+        "detected": "Detectado: {path}",
+        "not_found": "No encontrado. Instala Claude Code o indica dónde está.",
+        "test_connection": "Probar conexión", "testing": "Probando…", "test_ok": "Funciona.",
+        "summary": "Resumen", "model": "Modelo", "length": "Longitud", "summary_lang": "Idioma del resumen",
+        "model_haiku": "Haiku (rápido y barato)", "model_sonnet": "Sonnet (equilibrado)",
+        "model_opus": "Opus (máxima calidad)",
+        "lang_app": "El de la app", "lang_video": "El del vídeo", "lang_es": "Español", "lang_en": "Inglés",
+        "lang_fr": "Francés", "lang_de": "Alemán", "lang_it": "Italiano", "lang_pt": "Portugués",
+        "app": "Aplicación", "ui_lang": "Idioma de la app", "restart_note": "(al reiniciar)",
+        "use_whisper": "Transcribir con Whisper los vídeos sin subtítulos",
+        "check_updates": "Avisar de nuevas versiones",
+        "open_data": "Abrir la carpeta de datos (ajustes, historial y registro)",
+        "save": "Guardar", "saved": "Ajustes guardados.",
+        "saved_restart": "Ajustes guardados. El idioma cambia al reiniciar la app.",
+        # about
+        "about_title": "Acerca de Destil Video", "version": "Versión {v}",
+        "tagline": "Resume vídeos de YouTube a partir de su transcripción.",
+        "license_mit": "Licencia MIT", "credits": "Créditos",
+        "credits_claude": "Los resúmenes los hace Claude, de Anthropic, con tu cuenta o tu clave.",
+        "shortcuts": "Atajos", "sc_run": "Resumir", "sc_cancel": "Cancelar", "sc_link": "Ir al enlace",
+        "sc_export": "Exportar", "sc_ask": "Preguntar", "sc_history": "Historial", "sc_settings": "Ajustes",
+        "sc_about": "Acerca de",
+        "privacy": "Privacidad", "notices": "Licencias de terceros", "open_log": "Registro", "close": "Cerrar",
+        "privacy_text": "Destil Video no tiene servidores ni recoge datos de uso.\n\n"
+                        "• A YouTube: pide la página del vídeo, los subtítulos y, si hace falta, el audio.\n"
+                        "• A Anthropic: envía el título, el canal, la duración, la descripción y la transcripción, "
+                        "y tus preguntas. Se rige por las condiciones de tu cuenta de Claude o de la API.\n"
+                        "• A GitHub: comprueba si hay versiones nuevas (puedes desactivarlo en Ajustes).\n"
+                        "• Whisper funciona en tu equipo; la primera vez descarga el modelo de Hugging Face.\n\n"
+                        "En tu equipo se guardan los ajustes, el historial (con las transcripciones) y un registro "
+                        "de errores, en:\n{folder}\nLa clave de la API se guarda cifrada.",
+        # history
+        "history_totals": "{n} resumen{s} · {used} tokens usados · ~{saved} ahorrados frente a una sesión normal "
+                          "de Claude Code (estimado)",
+        "plural_one": "", "plural_s": "es", "search": "Buscar en el historial…", "delete": "Borrar", "open": "Abrir",
+        # ask
+        "ask_title": "Preguntar sobre el vídeo",
+        "ask_hint": "Responde con la transcripción del vídeo. Cada pregunta gasta tokens.",
+        "thinking": "Pensando…", "answer_tokens": "{tokens} tokens",
+    },
+    "en": {
+        "hint": "Paste a YouTube link and press Enter.",
+        "summarize": "Summarize", "cancel": "Cancel", "copy": "Copy", "ask": "Ask",
+        "export": "Export", "history": "History", "settings": "Settings", "about": "About",
+        "copied": "Copied.", "cancelled": "Cancelled.", "failed": "Failed.",
+        "done": "Done in {secs} s · {tokens} tokens · ~{saved} saved (estimate)",
+        "from_history": "From history ({date}) · 0 tokens",
+        "already_saved": "Already in your history · 0 tokens · press Summarize again to redo it",
+        "update_available": "New version {v} available",
+        "ask_first": "Summarize a video first to ask about it.",
+        "export_first": "Summarize a video first to export it.",
+        "exported": "Saved as {name}.", "text_file": "Text", "questions": "Questions",
+        "length_short": "Short", "length_normal": "Normal", "length_detailed": "Detailed",
+        "st_reading": "Reading the video…",
+        "st_audio": "No captions: downloading the audio…",
+        "st_whisper_gpu": "Preparing Whisper on the GPU (first time downloads about 1.6 GB)…",
+        "st_whisper_cpu": "Preparing Whisper without a GPU, this is slower (first time downloads about 0.5 GB)…",
+        "st_transcribing": "Transcribing with Whisper… {pct}%",
+        "st_summarizing": "Summarizing…",
+        "st_part": "Long video: summarizing part {i} of {n}…",
+        "st_combining": "Combining the parts…",
+        "err_private": "This video is private.",
+        "err_age": "This video is age-restricted and YouTube requires signing in to watch it.",
+        "err_members": "This video is for channel members only.",
+        "err_upcoming": "This video has not premiered yet.",
+        "err_live": "This is a live stream in progress. Try again when it ends.",
+        "err_playlist": "That is a playlist. Paste the link of a single video.",
+        "err_url": "That does not look like a YouTube link.",
+        "err_network": "No connection or the server is not responding. Check your internet connection.",
+        "err_unavailable": "The video is not available.",
+        "err_youtube": "YouTube did not return the video. If it happens with every video, YouTube may have "
+                       "changed: look for a Destil Video update.",
+        "err_no_captions": "The video has no captions and Whisper is turned off in Settings.",
+        "err_cli_login": "Claude Code is not signed in. Run \"claude\" in a terminal and sign in.",
+        "err_cli": "Claude Code failed: {detail}",
+        "err_api_key": "The API key is not valid.",
+        "err_api_rate": "The Anthropic API is rate limiting requests. Wait a moment and try again.",
+        "err_api": "Anthropic API: {detail}",
+        "err_no_key": "The API key is missing. Add it in Settings.",
+        "err_no_claude": "Claude Code not found. Point to it in Settings or use an API key.",
+        "err_unexpected": "Unexpected error: {detail}\nDetails are in the log (About > Log).",
+        "welcome_title": "Welcome to Destil Video",
+        "welcome_what": "Paste a YouTube link and Destil Video gives you a summary of the video. It reads the "
+                        "captions, never downloads the video, and Claude, by Anthropic, writes the summary.",
+        "welcome_needs": "You need one of these: Claude Code installed with your account, or an Anthropic API key. "
+                         "Choose it now in Settings, where you can also test the connection.",
+        "welcome_whisper": "If a video has no captions, it is transcribed on your computer with Whisper. The first "
+                           "time downloads a model (about 1.6 GB with an NVIDIA GPU, 0.5 GB without one).",
+        "welcome_privacy": "Only the title, description and transcript are sent to Anthropic. History and settings "
+                           "stay on your computer.",
+        "welcome_start": "Set up the connection",
+        "notice_youtube": "Destil Video is not affiliated with YouTube or Anthropic. Use it with public videos for "
+                          "personal use; respecting each video's rights is the user's responsibility.",
+        "connection": "Connection to Claude",
+        "backend_cli": "Claude Code (your Claude account)",
+        "backend_api": "Anthropic API key",
+        "browse": "Browse…", "get_key": "Get a key", "pick_claude": "Select the Claude Code executable",
+        "key_safe": "The key is stored encrypted on this computer.",
+        "key_plain": "On this system the key is stored unencrypted in the data folder.",
+        "detected": "Found: {path}",
+        "not_found": "Not found. Install Claude Code or point to it.",
+        "test_connection": "Test connection", "testing": "Testing…", "test_ok": "It works.",
+        "summary": "Summary", "model": "Model", "length": "Length", "summary_lang": "Summary language",
+        "model_haiku": "Haiku (fast and cheap)", "model_sonnet": "Sonnet (balanced)",
+        "model_opus": "Opus (best quality)",
+        "lang_app": "Same as the app", "lang_video": "Same as the video", "lang_es": "Spanish", "lang_en": "English",
+        "lang_fr": "French", "lang_de": "German", "lang_it": "Italian", "lang_pt": "Portuguese",
+        "app": "App", "ui_lang": "App language", "restart_note": "(after restart)",
+        "use_whisper": "Transcribe videos without captions with Whisper",
+        "check_updates": "Tell me about new versions",
+        "open_data": "Open the data folder (settings, history and log)",
+        "save": "Save", "saved": "Settings saved.",
+        "saved_restart": "Settings saved. The language changes after restarting the app.",
+        "about_title": "About Destil Video", "version": "Version {v}",
+        "tagline": "Summarizes YouTube videos from their transcript.",
+        "license_mit": "MIT License", "credits": "Credits",
+        "credits_claude": "Summaries are written by Claude, by Anthropic, with your account or key.",
+        "shortcuts": "Shortcuts", "sc_run": "Summarize", "sc_cancel": "Cancel", "sc_link": "Go to link",
+        "sc_export": "Export", "sc_ask": "Ask", "sc_history": "History", "sc_settings": "Settings",
+        "sc_about": "About",
+        "privacy": "Privacy", "notices": "Third-party licenses", "open_log": "Log", "close": "Close",
+        "privacy_text": "Destil Video has no servers and collects no usage data.\n\n"
+                        "• To YouTube: it requests the video page, the captions and, if needed, the audio.\n"
+                        "• To Anthropic: it sends the title, channel, duration, description and transcript, and "
+                        "your questions, under the terms of your Claude account or API key.\n"
+                        "• To GitHub: it checks for new versions (you can turn this off in Settings).\n"
+                        "• Whisper runs on your computer; the first time it downloads the model from Hugging Face.\n\n"
+                        "Settings, history (with transcripts) and an error log are stored on your computer in:\n"
+                        "{folder}\nThe API key is stored encrypted.",
+        "history_totals": "{n} summar{s} · {used} tokens used · ~{saved} saved compared with a regular Claude Code "
+                          "session (estimate)",
+        "plural_one": "y", "plural_s": "ies", "search": "Search history…", "delete": "Delete", "open": "Open",
+        "ask_title": "Ask about the video",
+        "ask_hint": "Answers come from the video's transcript. Each question uses tokens.",
+        "thinking": "Thinking…", "answer_tokens": "{tokens} tokens",
+    },
+}
+
+_lang = "es"
+
+
+def set_language(lang):
+    global _lang
+    _lang = lang if lang in STRINGS else "en"
+
+
+def t(key, **kw):
+    text = STRINGS[_lang].get(key) or STRINGS["en"].get(key) or key
+    return text.format(**kw) if kw else text

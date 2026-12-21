@@ -1,4 +1,4 @@
-; Inno Setup 6 script. Built by build.ps1, which passes /DAppVersion.
+; Inno Setup 6 script. Built by build.ps1, which passes /DAppVersion and /DDistDir.
 #ifndef DistDir
   #define DistDir "dist"
 #endif
@@ -7,24 +7,26 @@
 #endif
 
 [Setup]
-AppId={{6F2B8D1E-4C7A-4B9E-9E21-7D3A5C1F0B42}
-AppName=Resumidor
+AppId={{9C41E7A2-3B5D-4F86-A1C0-5E2D7B9F4A13}
+AppName=Destil Video
 AppVersion={#AppVersion}
 AppPublisher=VitomDev
-DefaultDirName={localappdata}\Programs\Resumidor
-DefaultGroupName=Resumidor
+AppPublisherURL=https://github.com/VitomDev/destil-video
+DefaultDirName={localappdata}\Programs\Destil Video
+DefaultGroupName=Destil Video
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 OutputDir=dist
-OutputBaseFilename=Resumidor-Setup-{#AppVersion}
+OutputBaseFilename=DestilVideo-Setup-{#AppVersion}
 SetupIconFile=assets\icon.ico
-UninstallDisplayIcon={app}\Resumidor.exe
+UninstallDisplayIcon={app}\Destil Video.exe
 LicenseFile=LICENSE
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
+CloseApplications=yes
 
 [Languages]
 Name: "es"; MessagesFile: "compiler:Languages\Spanish.isl"
@@ -34,12 +36,11 @@ Name: "en"; MessagesFile: "compiler:Default.isl"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 
 [Files]
-Source: "{#DistDir}\Resumidor\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "LICENSE"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#DistDir}\Destil Video\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{autoprograms}\Resumidor"; Filename: "{app}\Resumidor.exe"
-Name: "{autodesktop}\Resumidor"; Filename: "{app}\Resumidor.exe"; Tasks: desktopicon
+Name: "{autoprograms}\Destil Video"; Filename: "{app}\Destil Video.exe"
+Name: "{autodesktop}\Destil Video"; Filename: "{app}\Destil Video.exe"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\Resumidor.exe"; Description: "{cm:LaunchProgram,Resumidor}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\Destil Video.exe"; Description: "{cm:LaunchProgram,Destil Video}"; Flags: nowait postinstall skipifsilent
