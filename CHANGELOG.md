@@ -7,6 +7,11 @@
 - The app suggests Visual mode when a video has almost no speech (before spending tokens) or when Claude cannot tell what the video is about from the transcript.
 - Sign in to Claude from the app: when Claude Code is not signed in, the app asks and opens the sign-in in the browser. Settings shows the signed-in account.
 
+### Fixed
+- Whisper no longer tries the GPU when the CUDA libraries (cuBLAS 12, cuDNN 9) are missing. Before, it downloaded the 1.6 GB model, failed, and could hang on the next try.
+- Fewer YouTube download errors (HTTP 403): yt-dlp now solves YouTube's challenges with the bundled yt-dlp-ejs and Deno, Node or Bun if installed, and refused audio formats fall back to others.
+- Claude Code calls no longer carry your CLAUDE.md, memory and environment context: about 1.2k fewer tokens per call, and no confusing instructions next to the video.
+
 ## 2.0.0 — 2026-12-21
 
 Renamed from Resumidor to **Destil Video**. Settings and history are copied over on first launch.

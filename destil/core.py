@@ -36,10 +36,17 @@ LANGUAGE_NAMES = {"es": "Spanish", "en": "English", "fr": "French", "de": "Germa
 # Token-savings estimate. A clean Claude Code session (built-in tools only, no MCP servers or
 # plugins) loads about 37k tokens of context before doing anything; measured with a one-line
 # prompt. Setups with connectors or plugins load far more (98k on the machine this was built on).
-# Destil's lean CLI call loads about 1.4k, and the API call has no such overhead. The estimate
+# Destil's lean CLI call loads about 0.35k (CLI_ENV turns off CLAUDE.md, memory, environment and git
+# context), and the API call has no such overhead. The estimate
 # is a floor: a regular session also spends tokens fetching and reading the video page.
 CLEAN_SESSION_OVERHEAD = 37_000
-LEAN_OVERHEAD = {"cli": 1_400, "api": 0}
+LEAN_OVERHEAD = {"cli": 350, "api": 0}
+# Claude Code adds the user's CLAUDE.md, memory, environment and git instructions to every call. They
+# have nothing to do with a video, cost about 1.2k tokens, and can confuse the model.
+CLI_ENV = {"ENABLE_CLAUDEAI_MCP_SERVERS": "false", "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
+           "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1", "CLAUDE_CODE_DISABLE_ENVIRONMENT_INFO": "1",
+           "CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS": "1"}
+TASK_SUMMARY = "Summarize this video."
 
 CHUNK_CHARS = 350_000  # about 90k tokens: long transcripts are summarized in parts
 
@@ -50,6 +57,8 @@ FRAME_WIDTH = 640
 # Formats tried in order. YouTube refuses some (AV1 often answers 403), so H.264 goes first.
 VIDEO_FORMATS = ("bv*[height<=360][vcodec^=avc1]", "bv*[height<=480][vcodec^=avc1]", "18",
                  "bv*[height<=480]", "wv*")
+AUDIO_FORMATS = ("bestaudio", "bestaudio[acodec^=opus]", "bestaudio[ext=m4a]", "ba*")
+JS_RUNTIMES = ("deno", "node", "bun")  # yt-dlp solves YouTube's JS challenges with one of these
 SPARSE_WORDS_PER_MIN = 40  # below this a video has too little speech for a transcript-only summary
 NEEDS_VISUAL = "[NEEDS_VISUAL]"
 
@@ -100,6 +109,64 @@ def is_playlist_only(link):
 
 def parse_version(s):
     return tuple(int(x) for x in re.findall(r"\d+", s or "")[:3])
+
+
+# ---------- yt-dlp ----------
+
+def js_runtimes():
+    """JavaScript runtimes found on this computer, as yt-dlp's js_runtimes option. Without one,
+    YouTube refuses many downloads (HTTP 403) because yt-dlp cannot solve its challenges."""
+    found = {}
+    for name in JS_RUNTIMES:
+        path = shutil.which(name)
+        if path:
+            found[name] = {"path": path}
+    return found
+
+
+def ydl_opts(**extra):
+    opts = {"quiet": True, "no_warnings": True, "noprogress": True, "noplaylist": True}
+    runtimes = js_runtimes()
+    if runtimes:
+        opts["js_runtimes"] = runtimes
+    opts.update(extra)
+    return opts
+
+
+def download_media(link, folder, name, formats, token, on_progress=None):
+    """Download the first of `formats` that YouTube serves; return the file path. Formats that
+    YouTube refuses (HTTP 403) or that the video lacks are skipped."""
+    from yt_dlp import YoutubeDL
+    from yt_dlp.utils import DownloadError
+
+    def hook(d):
+        token.check()
+        total = d.get("total_bytes") or d.get("total_bytes_estimate")
+        if on_progress and d.get("status") == "downloading" and total:
+            on_progress(min(99, int(100 * d.get("downloaded_bytes", 0) / total)))
+
+    error = None
+    for fmt in formats:
+        opts = ydl_opts(format=fmt, outtmpl=os.path.join(folder, name + ".%(ext)s"), progress_hooks=[hook])
+        try:
+            with YoutubeDL(opts) as ydl:
+                ydl.download([link])
+            files = [f for f in glob.glob(os.path.join(folder, name + ".*")) if not f.endswith(".part")]
+            if files:
+                return files[0]
+        except DownloadError as e:
+            token.check()
+            msg = str(e).lower()
+            if "403" not in msg and "format is not available" not in msg:
+                raise friendly_error(e)
+            log.info("Format %s refused, trying the next one: %s", fmt, e)
+            error = e
+        for f in glob.glob(os.path.join(folder, name + ".*")):  # leftovers of a refused format
+            try:
+                os.remove(f)
+            except OSError:
+                pass
+    raise friendly_error(error or DownloadError("no format available"))
 
 
 # ---------- transcript ----------
@@ -170,7 +237,7 @@ def get_transcript(link, status, token, use_whisper=True, need_speech=True):
     if is_playlist_only(link):
         raise UserError("err_playlist")
     status("st_reading")
-    opts = {"quiet": True, "no_warnings": True, "skip_download": True, "noplaylist": True}
+    opts = ydl_opts(skip_download=True)
     try:
         with YoutubeDL(opts) as ydl:
             info = ydl.extract_info(link, download=False)
@@ -196,39 +263,52 @@ def get_transcript(link, status, token, use_whisper=True, need_speech=True):
 
 
 def whisper_text(link, status, token):
-    from yt_dlp import YoutubeDL
-    from yt_dlp.utils import DownloadError
-
     tmp = tempfile.mkdtemp(prefix="destil_")
     try:
         status("st_audio")
-
-        def hook(_):
-            token.check()
-
-        opts = {"quiet": True, "no_warnings": True, "noprogress": True, "format": "bestaudio", "noplaylist": True,
-                "outtmpl": os.path.join(tmp, "a.%(ext)s"), "progress_hooks": [hook]}
-        try:
-            with YoutubeDL(opts) as ydl:
-                ydl.download([link])
-        except DownloadError as e:
-            raise friendly_error(e)
-        audio = glob.glob(os.path.join(tmp, "a.*"))[0]
+        audio = download_media(link, tmp, "a", AUDIO_FORMATS, token)
         return transcribe(audio, status, token)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+# CUDA libraries Whisper needs on the GPU (CTranslate2 4.x: CUDA 12 and cuDNN 9). A GPU without
+# them makes Whisper fail late, after downloading the large model, and a retry can hang.
+CUDA_LIBS = ("cublas64_12.dll", "cudnn64_9.dll") if IS_WIN else ()
+_gpu_failed = False  # set once Whisper fails on the GPU: the rest of the session uses the CPU
+
+
+def _can_load(name):
+    import ctypes
+
+    for kw in ({}, {"winmode": 0}):  # the DLL directories CTranslate2 added, then PATH
+        try:
+            ctypes.WinDLL(name, **kw)
+            return True
+        except OSError:
+            pass
+    return False
+
+
 def cuda_available():
+    if _gpu_failed:
+        return False
     try:
         import ctranslate2
-        return ctranslate2.get_cuda_device_count() > 0
+        if ctranslate2.get_cuda_device_count() == 0:
+            return False
     except Exception:
         return False
+    missing = [lib for lib in CUDA_LIBS if not _can_load(lib)]
+    if missing:
+        log.info("GPU found but %s missing: Whisper runs on the CPU", ", ".join(missing))
+        return False
+    return True
 
 
 def transcribe(audio, status, token):
     """Return (text, segments) of an audio file."""
+    global _gpu_failed
     from faster_whisper import WhisperModel
 
     def run(model):
@@ -248,6 +328,7 @@ def transcribe(audio, status, token):
         except Cancelled:
             raise
         except Exception:
+            _gpu_failed = True
             log.warning("Whisper on GPU failed; falling back to CPU", exc_info=True)
     status("st_whisper_cpu")
     return run(WhisperModel("small", device="cpu", compute_type="int8"))
@@ -270,39 +351,9 @@ def get_frames(link, duration, status, token):
 
 
 def download_video(link, folder, status, token):
-    from yt_dlp import YoutubeDL
-    from yt_dlp.utils import DownloadError
-
-    def hook(d):
-        token.check()
-        total = d.get("total_bytes") or d.get("total_bytes_estimate")
-        if d.get("status") == "downloading" and total:
-            status("st_video", pct=min(99, int(100 * d.get("downloaded_bytes", 0) / total)))
-
     status("st_video", pct=0)
-    error = None
-    for fmt in VIDEO_FORMATS:
-        opts = {"quiet": True, "no_warnings": True, "noprogress": True, "format": fmt, "noplaylist": True,
-                "outtmpl": os.path.join(folder, "v.%(ext)s"), "progress_hooks": [hook]}
-        try:
-            with YoutubeDL(opts) as ydl:
-                ydl.download([link])
-            files = [f for f in glob.glob(os.path.join(folder, "v.*")) if not f.endswith(".part")]
-            if files:
-                return files[0]
-        except DownloadError as e:
-            token.check()
-            msg = str(e).lower()
-            if "403" not in msg and "format is not available" not in msg:
-                raise friendly_error(e)
-            log.info("Video format %s refused, trying the next one: %s", fmt, e)
-            error = e
-        for f in glob.glob(os.path.join(folder, "v.*")):  # leftovers of a refused format
-            try:
-                os.remove(f)
-            except OSError:
-                pass
-    raise friendly_error(error or DownloadError("no video format"))
+    return download_media(link, folder, "v", VIDEO_FORMATS, token,
+                          on_progress=lambda pct: status("st_video", pct=pct))
 
 
 def pick_frame_times(keys, budget, duration):
@@ -640,7 +691,7 @@ def parse_cli_output(out):
 
 def call_cli(system, content, claude, model, token):
     """content is text, or a list of content blocks (text and images), sent as stream-json."""
-    env = dict(os.environ, ENABLE_CLAUDEAI_MCP_SERVERS="false")
+    env = dict(os.environ, **CLI_ENV)
     cmd = [claude, "-p", "--model", model, "--tools", "", "--strict-mcp-config",
            "--setting-sources", "project", "--no-session-persistence", "--system-prompt", system]
     if isinstance(content, list):
@@ -731,7 +782,7 @@ def summarize(info, text, cfg, length, token, status, frames=None, segments=None
     system = summary_prompt(length, lang)
     if len(text) <= CHUNK_CHARS:
         status("st_summarizing")
-        return call_claude(system, build_input(info, text), cfg, token)
+        return call_claude(system, f"{TASK_SUMMARY}\n\n{build_input(info, text)}", cfg, token)
     parts = [text[i:i + CHUNK_CHARS] for i in range(0, len(text), CHUNK_CHARS)]
     notes, total = [], 0
     for i, part in enumerate(parts, 1):
@@ -749,10 +800,11 @@ def summarize(info, text, cfg, length, token, status, frames=None, segments=None
 def summarize_visual(info, text, segments, frames, cfg, length, lang, token, status):
     system = summary_prompt(length, lang, visual=True)
     header = {"type": "text", "text": video_header(info)}
+    task = {"type": "text", "text": TASK_SUMMARY}
     parts = split_blocks(visual_blocks(text, segments, frames))
     if len(parts) == 1:
         status("st_summarizing")
-        return call_claude(system, [header] + parts[0], cfg, token)
+        return call_claude(system, [task, header] + parts[0], cfg, token)
     notes, total = [], 0
     for i, part in enumerate(parts, 1):
         status("st_part", i=i, n=len(parts))

@@ -19,7 +19,7 @@ if ($LASTEXITCODE) { throw "Notices failed" }
 & $Python -m PyInstaller --noconfirm --clean --windowed --distpath $Dist --workpath $Work --name "Destil Video" `
     --icon assets\icon.ico --add-data "assets\icon.ico;assets" --add-data "assets\icon.png;assets" `
     --add-data "THIRD_PARTY_NOTICES.md;." --add-data "LICENSE;." `
-    --collect-data faster_whisper --collect-binaries ctranslate2 `
+    --collect-data faster_whisper --collect-binaries ctranslate2 --collect-all yt_dlp_ejs `
     --exclude-module torch --exclude-module tensorflow --exclude-module matplotlib `
     --exclude-module PIL --exclude-module numpy.tests --exclude-module PyInstaller `
     destil_video.pyw

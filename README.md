@@ -42,9 +42,9 @@ Check the terms of your Claude plan or API agreement for how you may use it.
 
 ## Token use and the savings estimate
 
-Destil Video calls Claude Code in a lean mode: no tools, no MCP servers, no plugins and a short system prompt. A summary of a 20-minute video uses about 12k tokens, almost all of it the transcript itself.
+Destil Video calls Claude Code in a lean mode: no tools, no MCP servers, no plugins, no CLAUDE.md and a short system prompt. A summary of a 20-minute video uses about 12k tokens, almost all of it the transcript itself.
 
-Each summary also shows an **estimate** of the tokens saved compared with doing the same job in a regular Claude Code session. A clean Claude Code session (built-in tools only, no MCP servers or plugins) loads about 37k tokens of context before doing anything, measured with a one-line prompt; Destil Video's call loads about 1.4k (none with the API). So the estimate is about 35.6k tokens per summary. It is a floor: setups with connectors or plugins load much more, and a regular session also spends tokens fetching and reading the video page. The History window shows the running totals.
+Each summary also shows an **estimate** of the tokens saved compared with doing the same job in a regular Claude Code session. A clean Claude Code session (built-in tools only, no MCP servers or plugins) loads about 37k tokens of context before doing anything, measured with a one-line prompt; Destil Video's call loads about 0.35k (none with the API), because it also turns off your CLAUDE.md, memory and environment context, which have nothing to do with a video. So the estimate is about 36.6k tokens per summary. It is a floor: setups with connectors or plugins load much more, and a regular session also spends tokens fetching and reading the video page. The History window shows the running totals.
 
 ## Whisper and GPUs
 

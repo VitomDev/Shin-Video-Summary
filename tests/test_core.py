@@ -73,7 +73,7 @@ class PromptTest(unittest.TestCase):
         self.assertNotEqual(core.summary_prompt("short", "English"), core.summary_prompt("detailed", "English"))
 
     def test_savings_estimate(self):
-        self.assertEqual(core.estimated_savings("cli"), core.CLEAN_SESSION_OVERHEAD - 1_400)
+        self.assertEqual(core.estimated_savings("cli"), core.CLEAN_SESSION_OVERHEAD - core.LEAN_OVERHEAD["cli"])
         self.assertEqual(core.estimated_savings("api"), core.CLEAN_SESSION_OVERHEAD)
 
 
@@ -164,7 +164,8 @@ class VisualTest(unittest.TestCase):
         system, content = call.call_args[0][:2]
         self.assertIn("frames", system)
         self.assertEqual(sum(b["type"] == "image" for b in content), 2)
-        self.assertIn("Title: T", content[0]["text"])
+        self.assertEqual(content[0]["text"], core.TASK_SUMMARY)
+        self.assertIn("Title: T", content[1]["text"])
 
     def test_cli_sends_blocks_as_stream_json(self):
         proc = mock.Mock(returncode=0)
@@ -176,8 +177,66 @@ class VisualTest(unittest.TestCase):
         self.assertEqual((text, tokens), ("Hi", 7))
         cmd = popen.call_args[0][0]
         self.assertIn("stream-json", cmd)
+        env = popen.call_args[1]["env"]  # the user's CLAUDE.md and memory are not sent with a video
+        self.assertEqual(env["CLAUDE_CODE_DISABLE_CLAUDE_MDS"], "1")
         sent = core.json.loads(proc.communicate.call_args[0][0])
         self.assertEqual(sent["message"]["content"], [{"type": "text", "text": "x"}])
+
+
+class DownloadTest(unittest.TestCase):
+    def test_js_runtimes_found_on_path(self):
+        paths = {"node": "C:/node/node.exe"}
+        with mock.patch.object(core.shutil, "which", side_effect=paths.get):
+            self.assertEqual(core.js_runtimes(), {"node": {"path": "C:/node/node.exe"}})
+            self.assertEqual(core.ydl_opts(format="x")["js_runtimes"], {"node": {"path": "C:/node/node.exe"}})
+        with mock.patch.object(core.shutil, "which", return_value=None):
+            self.assertNotIn("js_runtimes", core.ydl_opts())
+
+    def test_refused_formats_are_skipped(self):
+        import tempfile
+        from yt_dlp.utils import DownloadError
+        tried = []
+
+        class FakeYDL:
+            def __init__(self, opts):
+                self.opts = opts
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def download(self, links):
+                tried.append(self.opts["format"])
+                if len(tried) == 1:
+                    raise DownloadError("ERROR: unable to download video data: HTTP Error 403: Forbidden")
+                open(self.opts["outtmpl"].replace("%(ext)s", "webm"), "wb").close()
+
+        with tempfile.TemporaryDirectory() as tmp, mock.patch("yt_dlp.YoutubeDL", FakeYDL):
+            path = core.download_media("link", tmp, "a", ("f1", "f2", "f3"), core.CancelToken())
+            self.assertTrue(path.endswith("a.webm"))
+        self.assertEqual(tried, ["f1", "f2"])
+
+
+class GpuTest(unittest.TestCase):
+    def setUp(self):
+        self.ct2 = mock.Mock(get_cuda_device_count=mock.Mock(return_value=1))
+        mock.patch.dict("sys.modules", {"ctranslate2": self.ct2}).start()
+        mock.patch.object(core, "_gpu_failed", False).start()
+        mock.patch.object(core, "CUDA_LIBS", ("cublas64_12.dll", "cudnn64_9.dll")).start()
+        self.addCleanup(mock.patch.stopall)
+
+    def test_gpu_needs_cuda_libraries(self):
+        with mock.patch.object(core, "_can_load", return_value=True):
+            self.assertTrue(core.cuda_available())
+        with mock.patch.object(core, "_can_load", side_effect=lambda n: n != "cublas64_12.dll"):
+            self.assertFalse(core.cuda_available())
+
+    def test_no_gpu_retry_after_a_failure(self):
+        core._gpu_failed = True
+        with mock.patch.object(core, "_can_load", return_value=True):
+            self.assertFalse(core.cuda_available())
 
 
 class CliAuthTest(unittest.TestCase):
