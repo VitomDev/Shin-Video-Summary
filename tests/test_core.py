@@ -102,5 +102,55 @@ class SummarizeTest(unittest.TestCase):
             token.check()
 
 
+class CliAuthTest(unittest.TestCase):
+    def status(self, out):
+        return mock.patch.object(core.subprocess, "run", return_value=mock.Mock(stdout=out))
+
+    def test_auth_status(self):
+        with self.status(b'{"loggedIn": true, "email": "a@b.c"}'):
+            self.assertTrue(core.cli_logged_in("claude"))
+        with self.status(b'{"loggedIn": false, "authMethod": "none"}'):
+            self.assertIs(core.cli_logged_in("claude"), False)
+        with self.status(b"error: unknown command 'auth'"):  # older Claude Code: unknown, just try
+            self.assertIsNone(core.cli_logged_in("claude"))
+        with mock.patch.object(core.subprocess, "run", side_effect=OSError):
+            self.assertIsNone(core.cli_logged_in("claude"))
+
+    def login(self, alive=True):
+        login = core.CliLogin("claude")
+        login.proc = mock.Mock()
+        login.proc.poll.return_value = None if alive else 1
+        return login
+
+    def test_login_wait_returns_once_signed_in(self):
+        login = self.login()
+        token = core.CancelToken()
+        with mock.patch.object(token.event, "wait", return_value=False), \
+                mock.patch.object(core, "cli_logged_in", side_effect=[False, False, True]):
+            self.assertTrue(login.wait(token))
+        login.proc.kill.assert_called()
+
+    def test_login_wait_fails_when_login_exits_signed_out(self):
+        login = self.login(alive=False)
+        token = core.CancelToken()
+        with mock.patch.object(token.event, "wait", return_value=False), \
+                mock.patch.object(core, "cli_logged_in", return_value=False):
+            self.assertFalse(login.wait(token))
+
+    def test_login_wait_cancel(self):
+        login = self.login()
+        token = core.CancelToken()
+        token.cancel()
+        with self.assertRaises(core.Cancelled):
+            login.wait(token)
+
+    def test_login_picks_up_sign_in_url(self):
+        login = core.CliLogin("claude")
+        login.proc = mock.Mock(stdout=[b"Opening browser...\n",
+                                       b"If it did not open: https://claude.ai/oauth/authorize?x=1&y=2\n"])
+        login._read()
+        self.assertEqual(login.url, "https://claude.ai/oauth/authorize?x=1&y=2")
+
+
 if __name__ == "__main__":
     unittest.main()

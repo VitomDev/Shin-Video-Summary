@@ -37,7 +37,7 @@ STRINGS = {
         "err_youtube": "YouTube no ha devuelto el vídeo. Si pasa con todos, puede que YouTube haya cambiado: "
                        "busca una actualización de Destil Video.",
         "err_no_captions": "El vídeo no tiene subtítulos y Whisper está desactivado en Ajustes.",
-        "err_cli_login": "Claude Code no tiene la sesión iniciada. Ábrelo en una terminal con «claude» e inicia sesión.",
+        "err_cli_login": "No has iniciado sesión con tu cuenta de Claude. Inicia sesión en Ajustes.",
         "err_cli": "Claude Code ha fallado: {detail}",
         "err_api_key": "La clave de la API no es válida.",
         "err_api_rate": "La API de Anthropic ha limitado las peticiones. Espera un poco y vuelve a probar.",
@@ -49,8 +49,8 @@ STRINGS = {
         "welcome_title": "Bienvenido a Destil Video",
         "welcome_what": "Pega un enlace de YouTube y Destil Video te da un resumen del vídeo. Lee sus subtítulos, "
                         "no descarga el vídeo, y el resumen lo hace Claude, de Anthropic.",
-        "welcome_needs": "Necesitas una de estas dos cosas: Claude Code instalado con tu cuenta, o una clave de la "
-                         "API de Anthropic. Lo eliges ahora en Ajustes, y puedes probar la conexión allí.",
+        "welcome_needs": "Puedes usar tu cuenta de Claude (con Claude Code instalado; la app te pedirá iniciar sesión) "
+                         "o una clave de la API de Anthropic. Lo eliges ahora en Ajustes.",
         "welcome_whisper": "Si un vídeo no tiene subtítulos, se transcribe en tu equipo con Whisper. La primera vez "
                            "descarga un modelo (unos 1,6 GB con GPU NVIDIA o 0,5 GB sin ella).",
         "welcome_privacy": "Solo se envían a Anthropic el título, la descripción y la transcripción. El historial y "
@@ -68,6 +68,17 @@ STRINGS = {
         "detected": "Detectado: {path}",
         "not_found": "No encontrado. Instala Claude Code o indica dónde está.",
         "test_connection": "Probar conexión", "testing": "Probando…", "test_ok": "Funciona.",
+        "account_in": "Sesión iniciada: {who}", "account_out": "Sin sesión iniciada.",
+        "login_title": "Iniciar sesión en Claude",
+        "login_intro": "Para resumir con tu cuenta de Claude tienes que iniciar sesión una vez. Se abrirá el "
+                       "navegador; cuando termines, vuelve aquí y Destil Video seguirá solo.",
+        "login_button": "Iniciar sesión",
+        "login_waiting": "Esperando a que inicies sesión en el navegador…",
+        "login_open": "¿No se ha abierto el navegador? Abrir la página de inicio de sesión",
+        "login_code": "Si la página te muestra un código, pégalo aquí:",
+        "login_send": "Enviar",
+        "login_ok": "Sesión iniciada.",
+        "login_failed": "No se ha podido iniciar sesión. Vuelve a intentarlo.",
         "summary": "Resumen", "model": "Modelo", "length": "Longitud", "summary_lang": "Idioma del resumen",
         "model_haiku": "Haiku (rápido y barato)", "model_sonnet": "Sonnet (equilibrado)",
         "model_opus": "Opus (máxima calidad)",
@@ -138,7 +149,7 @@ STRINGS = {
         "err_youtube": "YouTube did not return the video. If it happens with every video, YouTube may have "
                        "changed: look for a Destil Video update.",
         "err_no_captions": "The video has no captions and Whisper is turned off in Settings.",
-        "err_cli_login": "Claude Code is not signed in. Run \"claude\" in a terminal and sign in.",
+        "err_cli_login": "You are not signed in to your Claude account. Sign in from Settings.",
         "err_cli": "Claude Code failed: {detail}",
         "err_api_key": "The API key is not valid.",
         "err_api_rate": "The Anthropic API is rate limiting requests. Wait a moment and try again.",
@@ -149,8 +160,8 @@ STRINGS = {
         "welcome_title": "Welcome to Destil Video",
         "welcome_what": "Paste a YouTube link and Destil Video gives you a summary of the video. It reads the "
                         "captions, never downloads the video, and Claude, by Anthropic, writes the summary.",
-        "welcome_needs": "You need one of these: Claude Code installed with your account, or an Anthropic API key. "
-                         "Choose it now in Settings, where you can also test the connection.",
+        "welcome_needs": "Use your Claude account (with Claude Code installed; the app asks you to sign in) or an "
+                         "Anthropic API key. Choose it now in Settings.",
         "welcome_whisper": "If a video has no captions, it is transcribed on your computer with Whisper. The first "
                            "time downloads a model (about 1.6 GB with an NVIDIA GPU, 0.5 GB without one).",
         "welcome_privacy": "Only the title, description and transcript are sent to Anthropic. History and settings "
@@ -167,6 +178,17 @@ STRINGS = {
         "detected": "Found: {path}",
         "not_found": "Not found. Install Claude Code or point to it.",
         "test_connection": "Test connection", "testing": "Testing…", "test_ok": "It works.",
+        "account_in": "Signed in: {who}", "account_out": "Not signed in.",
+        "login_title": "Sign in to Claude",
+        "login_intro": "To summarize with your Claude account you need to sign in once. Your browser will open; "
+                       "when you are done, come back here and Destil Video carries on by itself.",
+        "login_button": "Sign in",
+        "login_waiting": "Waiting for you to sign in in the browser…",
+        "login_open": "Browser did not open? Open the sign-in page",
+        "login_code": "If the page shows you a code, paste it here:",
+        "login_send": "Send",
+        "login_ok": "Signed in.",
+        "login_failed": "Could not sign in. Please try again.",
         "summary": "Summary", "model": "Model", "length": "Length", "summary_lang": "Summary language",
         "model_haiku": "Haiku (fast and cheap)", "model_sonnet": "Sonnet (balanced)",
         "model_opus": "Opus (best quality)",

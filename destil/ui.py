@@ -142,6 +142,92 @@ class WelcomeDialog(Dialog):
         SettingsDialog(self.app)
 
 
+class LoginDialog(Dialog):
+    """Asks to sign in to Claude, runs `claude auth login` in the background and calls on_done() once signed in."""
+
+    def __init__(self, app, claude, on_done=None, parent=None):
+        super().__init__(parent or app, t("login_title"))
+        self.app, self.claude, self.on_done = app, claude, on_done
+        self.login, self.token = None, core.CancelToken()
+        self.label(self, t("login_title"), font=HEAD).pack(anchor="w")
+        self.label(self, t("login_intro"), font=(FAMILY, 10), wraplength=440).pack(anchor="w", pady=(8, 0))
+        self.msg = self.label(self, "", fg=MUTED, font=SMALL, wraplength=440)
+        self.msg.pack(anchor="w", pady=(10, 0))
+        self.fallback = tk.Frame(self, bg=BG)  # shown only if Claude Code reports a sign-in page
+        self.link(self.fallback, t("login_open"), lambda: webbrowser.open(self.login.url)).pack(anchor="w")
+        self.label(self.fallback, t("login_code"), font=SMALL).pack(anchor="w", pady=(8, 2))
+        code_row = tk.Frame(self.fallback, bg=BG)
+        code_row.pack(fill="x")
+        self.code = tk.Entry(code_row, bg=FIELD, fg=FG, insertbackground=FG, relief="flat", font=(FAMILY, 10))
+        self.code.pack(side="left", fill="x", expand=True, ipady=4)
+        self.code.bind("<Return>", lambda e: self.send_code())
+        flat_button(code_row, t("login_send"), self.send_code).pack(side="left", padx=(6, 0))
+        row = tk.Frame(self, bg=BG)
+        row.pack(fill="x", side="bottom", pady=(16, 0))
+        self.btn = flat_button(row, t("login_button"), self.start, primary=True)
+        self.btn.pack(side="right", ipady=2)
+        flat_button(row, t("cancel"), self.close).pack(side="right", padx=(0, 6))
+        self.protocol("WM_DELETE_WINDOW", self.close)
+        self.bind("<Escape>", lambda e: self.close())
+        self.bind("<Return>", lambda e: self.login is None and self.start())
+        self.show()
+        self.btn.focus_set()
+
+    def start(self):
+        self.btn.config(state="disabled")
+        self.msg.config(text=t("login_waiting"), fg=MUTED)
+        self.token = core.CancelToken()
+        self.login = core.CliLogin(self.claude)
+        try:
+            self.login.start()
+        except OSError as e:
+            self.finish(False, str(e))
+            return
+        threading.Thread(target=self.work, args=(self.login, self.token), daemon=True).start()
+        self.watch_url()
+
+    def watch_url(self):
+        if not self.winfo_exists() or self.login is None:
+            return
+        if self.login.url:
+            if not self.fallback.winfo_ismapped():
+                self.fallback.pack(fill="x", pady=(10, 0))
+        else:
+            self.after(500, self.watch_url)
+
+    def send_code(self):
+        if self.login and self.code.get().strip():
+            self.login.send_code(self.code.get())
+            self.code.delete(0, "end")
+
+    def work(self, login, token):
+        try:
+            ok = login.wait(token)
+        except core.Cancelled:
+            return
+        self.after(0, self.finish, ok)
+
+    def finish(self, ok, detail=""):
+        if not self.winfo_exists():
+            return
+        if ok:
+            self.app.set_status(t("login_ok"))
+            self.destroy()
+            if self.on_done:
+                self.on_done()
+            return
+        self.login = None
+        self.fallback.pack_forget()
+        self.btn.config(state="normal")
+        self.msg.config(text=t("login_failed") + (f"\n{detail}" if detail else ""), fg="#e07a6a")
+
+    def close(self):
+        self.token.cancel()
+        if self.login:
+            self.login.cancel()
+        self.destroy()
+
+
 class SettingsDialog(Dialog):
     def __init__(self, app):
         super().__init__(app, t("settings"))
@@ -165,6 +251,11 @@ class SettingsDialog(Dialog):
         self.browse.grid(row=r, column=2, padx=(6, 0)); r += 1
         self.detected = self.label(g, "", fg=MUTED, font=SMALL)
         self.detected.grid(row=r, column=0, columnspan=3, sticky="w", padx=(24, 0)); r += 1
+        account_row = tk.Frame(g, bg=BG)
+        account_row.grid(row=r, column=0, columnspan=3, sticky="w", padx=(24, 0)); r += 1
+        self.account = self.label(account_row, "", fg=MUTED, font=SMALL)
+        self.account.pack(side="left")
+        self.login_btn = flat_button(account_row, t("login_button"), self.sign_in)
         tk.Radiobutton(g, text=t("backend_api"), variable=self.backend, value="api", **opts).grid(
             row=r, column=0, columnspan=3, sticky="w", pady=(10, 0)); r += 1
         self.key_entry = self.entry(g, self.key, r, show="•")
@@ -236,6 +327,32 @@ class SettingsDialog(Dialog):
         if found and len(found) > 60:
             found = found[:22] + "…" + found[-36:]
         self.detected.config(text=t("detected", path=found) if found else t("not_found"))
+        self.show_account()
+
+    def show_account(self):
+        claude = core.find_claude(self.path.get().strip())
+        state = core.cli_auth(claude) if claude else None
+        if state is None:
+            self.account.config(text="")
+            self.login_btn.pack_forget()
+        elif state["loggedIn"]:
+            who = state.get("email") or state.get("authMethod") or ""
+            self.account.config(text=t("account_in", who=who), fg="#7bc47f")
+            self.login_btn.pack_forget()
+        else:
+            self.account.config(text=t("account_out"), fg="#e07a6a")
+            self.login_btn.pack(side="left", padx=(8, 0))
+            self.login_btn.config(state="normal" if self.backend.get() == "cli" else "disabled")
+
+    def sign_in(self):
+        claude = core.find_claude(self.path.get().strip())
+        if claude:
+            LoginDialog(self.app, claude, on_done=self.after_login, parent=self)
+
+    def after_login(self):
+        if self.winfo_exists():
+            self.show_account()
+            self.grab_set()
 
     def values(self):
         return dict(backend=self.backend.get(), model=self.model(), claude_path=self.path.get().strip(),
@@ -673,10 +790,21 @@ class App(tk.Tk):
             self.set_status(t("err_no_key" if self.cfg["backend"] == "api" else "err_no_claude"))
             SettingsDialog(self)
             return
+        if self.cfg["backend"] == "cli" and not self.ensure_login():
+            return
         self.token = core.CancelToken()
         self.out.delete("1.0", "end")
         self.busy(True)
         threading.Thread(target=self.work, args=(link, key, self.length(), self.token), daemon=True).start()
+
+    def ensure_login(self):
+        """With Claude Code, check it is signed in; if not, ask to sign in and summarize afterwards."""
+        claude = core.find_claude(self.cfg["claude_path"])
+        if core.cli_logged_in(claude) is False:
+            self.set_status(t("err_cli_login"))
+            LoginDialog(self, claude, on_done=self.run)
+            return False
+        return True
 
     def cancel(self):
         if self.token:
@@ -703,6 +831,8 @@ class App(tk.Tk):
             return
         except Exception as e:
             result = (None, error_text(e), t("failed"))
+            if isinstance(e, core.UserError) and e.key == "err_cli_login":
+                self.after(0, lambda: self.token is token and self.after_idle(self.ensure_login))
         self.after(0, self.done, token, *result)
 
     def done(self, token, entry, error, msg):

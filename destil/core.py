@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import urllib.error
 import urllib.request
 
@@ -296,6 +297,76 @@ def find_claude(custom=""):
     if found:
         return found
     return next((c for c in claude_candidates() if os.path.isfile(c)), None)
+
+
+def cli_auth(claude):
+    """Claude Code's sign-in state as reported by `claude auth status`, or None if it cannot tell."""
+    try:
+        r = subprocess.run([claude, "auth", "status", "--json"], capture_output=True, timeout=30,
+                           cwd=tempfile.gettempdir(), creationflags=NO_WINDOW)
+        data = json.loads(r.stdout.decode("utf-8", "replace"))
+    except (OSError, subprocess.SubprocessError, ValueError):
+        log.exception("claude auth status failed")
+        return None
+    return data if isinstance(data, dict) and "loggedIn" in data else None
+
+
+def cli_logged_in(claude):
+    """True or False, or None when this Claude Code cannot report it (then just try the call)."""
+    state = cli_auth(claude)
+    return None if state is None else bool(state["loggedIn"])
+
+
+class CliLogin:
+    """Runs `claude auth login` with no window. Claude Code opens the browser itself; if it cannot,
+    `url` gets the sign-in page and a code shown there can be passed to send_code()."""
+
+    def __init__(self, claude):
+        self.claude = claude
+        self.url = None
+        self.proc = None
+
+    def start(self):
+        self.proc = subprocess.Popen([self.claude, "auth", "login", "--claudeai"], stdin=subprocess.PIPE,
+                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                     cwd=tempfile.gettempdir(), creationflags=NO_WINDOW)
+        threading.Thread(target=self._read, daemon=True).start()
+
+    def _read(self):
+        for raw in self.proc.stdout:
+            m = re.search(r"https://\S+", raw.decode("utf-8", "replace"))
+            if m and not self.url:
+                self.url = m.group(0).rstrip(".,)")
+
+    def send_code(self, code):
+        try:
+            self.proc.stdin.write((code.strip() + "\n").encode("utf-8"))
+            self.proc.stdin.flush()
+        except (OSError, AttributeError):
+            log.exception("Could not pass the sign-in code")
+
+    def cancel(self):
+        if self.proc and self.proc.poll() is None:
+            self.proc.kill()
+
+    def wait(self, token, timeout=900):
+        """Block until signed in (True), the login ends or times out (False), or token is cancelled."""
+        start = time.monotonic()
+        try:
+            while time.monotonic() - start < timeout:
+                if token.event.wait(2):
+                    raise Cancelled()
+                if cli_logged_in(self.claude):
+                    try:  # let it finish on its own once the credentials are saved
+                        self.proc.wait(5)
+                    except subprocess.TimeoutExpired:
+                        pass
+                    return True
+                if self.proc.poll() is not None:
+                    return bool(cli_logged_in(self.claude))
+            return False
+        finally:
+            self.cancel()
 
 
 def call_cli(system, content, claude, model, token):
