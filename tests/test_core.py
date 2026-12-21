@@ -102,6 +102,84 @@ class SummarizeTest(unittest.TestCase):
             token.check()
 
 
+class VisualTest(unittest.TestCase):
+    def test_json3_segments_and_timed_lines(self):
+        data = {"events": [{"tStartMs": 0, "segs": [{"utf8": "Hola"}]}, {"tStartMs": 5000, "segs": [{"utf8": "\n"}]},
+                           {"tStartMs": 12000, "segs": [{"utf8": "mundo"}]},
+                           {"tStartMs": 65000, "segs": [{"utf8": "adiós"}]}]}
+        segs = core.json3_segments(data)
+        self.assertEqual(segs, [(0, "Hola"), (12, "mundo"), (65, "adiós")])
+        self.assertEqual(core.timed_lines(segs), [(0, "[0:00] Hola mundo"), (65, "[1:05] adiós")])
+        self.assertEqual(core.fmt_time(3725), "1:02:05")
+
+    def test_speech_is_sparse(self):
+        self.assertTrue(core.speech_is_sparse("", 300))
+        self.assertTrue(core.speech_is_sparse("la la la " * 10, 600))  # 30 words in 10 minutes
+        self.assertFalse(core.speech_is_sparse("word " * 1300, 600))  # 130 words a minute
+        self.assertFalse(core.speech_is_sparse("word " * 50, None))  # unknown duration: only empty is sparse
+
+    def test_frame_budget(self):
+        self.assertEqual(core.frame_budget(30), core.MIN_FRAMES)
+        self.assertEqual(core.frame_budget(600), 41)
+        self.assertEqual(core.frame_budget(7200), core.MAX_FRAMES)
+
+    def test_pick_frame_times_covers_video_and_prefers_scene_changes(self):
+        import numpy as np
+        flat = lambda v: np.full((18, 32), v, dtype=np.float32)
+        # 0-49 s one shot, a cut at 50 s, then another shot
+        keys = [(t, flat(0 if t < 50 else 200)) for t in range(0, 100, 2)]
+        picked = core.pick_frame_times(keys, 2, 100)
+        self.assertEqual(picked, [0, 50])
+        self.assertEqual(len(core.pick_frame_times(keys, 10, 100)), 10)
+        self.assertEqual(core.pick_frame_times(keys[:3], 10, 100), [0, 2, 4])
+
+    def test_visual_blocks_interleave_frames_by_time(self):
+        blocks = core.visual_blocks("a b", [(0, "a"), (30, "b")], [(15, b"JPG")])
+        kinds = [b["type"] for b in blocks]
+        self.assertEqual(kinds, ["text", "image", "text"])
+        self.assertIn("[0:00] a", blocks[0]["text"])
+        self.assertTrue(blocks[0]["text"].endswith("[Frame at 0:15]"))
+        self.assertEqual(blocks[1]["source"]["media_type"], "image/jpeg")
+        self.assertIn("[0:30] b", blocks[2]["text"])
+        silent = core.visual_blocks("", [], [(0, b"JPG")])
+        self.assertIn("no speech", silent[0]["text"])
+
+    def test_split_blocks(self):
+        blocks = [{"type": "text", "text": "x" * 6}, {"type": "image"}, {"type": "text", "text": "y" * 6}]
+        parts = core.split_blocks(blocks, limit=10)
+        self.assertEqual([[b["type"] for b in p] for p in parts], [["text", "image"], ["text"]])
+        self.assertEqual(len(core.split_blocks([{"type": "text", "text": "z" * 25}], limit=10)), 3)
+
+    def test_visual_hint_marker(self):
+        self.assertIn(core.NEEDS_VISUAL, core.summary_prompt("normal", "Spanish"))
+        self.assertNotIn(core.NEEDS_VISUAL, core.summary_prompt("normal", "Spanish", visual=True))
+        self.assertEqual(core.split_visual_hint(core.NEEDS_VISUAL + "\nResumen"), ("Resumen", True))
+        self.assertEqual(core.split_visual_hint("Resumen"), ("Resumen", False))
+
+    def test_summarize_visual_sends_frames_in_one_call(self):
+        cfg = {"summary_lang": "app", "ui_lang": "es", "backend": "cli", "model": "haiku"}
+        with mock.patch.object(core, "call_claude", return_value=("ok", 10)) as call:
+            core.summarize({"title": "T"}, "", cfg, "normal", core.CancelToken(), lambda *a, **k: None,
+                           frames=[(0, b"A"), (5, b"B")], segments=[])
+        system, content = call.call_args[0][:2]
+        self.assertIn("frames", system)
+        self.assertEqual(sum(b["type"] == "image" for b in content), 2)
+        self.assertIn("Title: T", content[0]["text"])
+
+    def test_cli_sends_blocks_as_stream_json(self):
+        proc = mock.Mock(returncode=0)
+        proc.communicate.return_value = (b'{"type":"system"}\n{"type":"result","result":"Hi","usage":'
+                                         b'{"input_tokens":5,"output_tokens":2}}\n', b"")
+        with mock.patch.object(core.subprocess, "Popen", return_value=proc) as popen:
+            text, tokens = core.call_cli("sys", [{"type": "text", "text": "x"}], "claude", "haiku",
+                                         core.CancelToken())
+        self.assertEqual((text, tokens), ("Hi", 7))
+        cmd = popen.call_args[0][0]
+        self.assertIn("stream-json", cmd)
+        sent = core.json.loads(proc.communicate.call_args[0][0])
+        self.assertEqual(sent["message"]["content"], [{"type": "text", "text": "x"}])
+
+
 class CliAuthTest(unittest.TestCase):
     def status(self, out):
         return mock.patch.object(core.subprocess, "run", return_value=mock.Mock(stdout=out))

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- **Visual mode**: next to Summarize, choose Normal or Visual. Visual mode also looks at up to 60 frames of the video, chosen at scene changes, to summarize what is shown and not said.
+- The app suggests Visual mode when a video has almost no speech (before spending tokens) or when Claude cannot tell what the video is about from the transcript.
+- Sign in to Claude from the app: when Claude Code is not signed in, the app asks and opens the sign-in in the browser. Settings shows the signed-in account.
+
 ## 2.0.0 — 2026-12-21
 
 Renamed from Resumidor to **Destil Video**. Settings and history are copied over on first launch.

@@ -8,6 +8,18 @@ STRINGS = {
         "export": "Exportar", "history": "Historial", "settings": "Ajustes", "about": "Acerca de",
         "copied": "Copiado.", "cancelled": "Cancelado.", "failed": "Ha fallado.",
         "done": "Listo en {secs} s · {tokens} tokens · ~{saved} ahorrados (estimado)",
+        "done_visual": "Listo en {secs} s · {tokens} tokens · {frames} fotogramas · ~{saved} ahorrados (estimado)",
+        "mode_normal": "Estándar", "mode_visual": "Visual",
+        "mode_visual_hint": "Modo Visual: además de lo que se dice, mira fotogramas del vídeo. Tarda más y usa "
+                            "unas 2 o 3 veces más tokens.",
+        "st_video": "Descargando el vídeo en baja calidad… {pct} %",
+        "st_frames": "Eligiendo fotogramas… {pct} %",
+        "suggest_visual": "¿Probar con el modo Visual?",
+        "hint_visual": "No me queda claro de qué va el vídeo solo con lo que se dice.",
+        "sparse_title": "Este vídeo casi no tiene voz",
+        "sparse_text": "Solo con lo que se dice, el resumen saldrá pobre. El modo Visual también mira los fotogramas "
+                       "del vídeo: tarda más y usa más tokens.",
+        "sparse_visual": "Usar el modo Visual", "sparse_normal": "Resumir solo con lo que se dice",
         "from_history": "Del historial ({date}) · 0 tokens",
         "already_saved": "Ya lo tenías en el historial · 0 tokens · pulsa Resumir otra vez para rehacerlo",
         "update_available": "Nueva versión {v} disponible",
@@ -47,14 +59,15 @@ STRINGS = {
         "err_unexpected": "Error inesperado: {detail}\nLos detalles están en el registro (Acerca de > Registro).",
         # welcome
         "welcome_title": "Bienvenido a Destil Video",
-        "welcome_what": "Pega un enlace de YouTube y Destil Video te da un resumen del vídeo. Lee sus subtítulos, "
-                        "no descarga el vídeo, y el resumen lo hace Claude, de Anthropic.",
+        "welcome_what": "Pega un enlace de YouTube y Destil Video te da un resumen del vídeo. Normalmente solo lee "
+                        "sus subtítulos, sin descargar el vídeo, y el resumen lo hace Claude, de Anthropic. En el modo "
+                        "Visual también baja el vídeo en baja calidad para mirar sus fotogramas, y lo borra al acabar.",
         "welcome_needs": "Puedes usar tu cuenta de Claude (con Claude Code instalado; la app te pedirá iniciar sesión) "
                          "o una clave de la API de Anthropic. Lo eliges ahora en Ajustes.",
         "welcome_whisper": "Si un vídeo no tiene subtítulos, se transcribe en tu equipo con Whisper. La primera vez "
                            "descarga un modelo (unos 1,6 GB con GPU NVIDIA o 0,5 GB sin ella).",
-        "welcome_privacy": "Solo se envían a Anthropic el título, la descripción y la transcripción. El historial y "
-                           "los ajustes se quedan en tu equipo.",
+        "welcome_privacy": "Solo se envían a Anthropic el título, la descripción y la transcripción, y en el modo "
+                           "Visual algunos fotogramas. El historial y los ajustes se quedan en tu equipo.",
         "welcome_start": "Configurar la conexión",
         "notice_youtube": "Destil Video no está afiliado a YouTube ni a Anthropic. Úsalo con vídeos públicos y para "
                           "uso personal; respetar los derechos de cada vídeo es responsabilidad de quien lo usa.",
@@ -122,6 +135,18 @@ STRINGS = {
         "export": "Export", "history": "History", "settings": "Settings", "about": "About",
         "copied": "Copied.", "cancelled": "Cancelled.", "failed": "Failed.",
         "done": "Done in {secs} s · {tokens} tokens · ~{saved} saved (estimate)",
+        "done_visual": "Done in {secs} s · {tokens} tokens · {frames} frames · ~{saved} saved (estimate)",
+        "mode_normal": "Standard", "mode_visual": "Visual",
+        "mode_visual_hint": "Visual mode: besides what is said, it looks at frames of the video. Slower, and uses "
+                            "about 2 to 3 times more tokens.",
+        "st_video": "Downloading the video at low quality… {pct}%",
+        "st_frames": "Choosing frames… {pct}%",
+        "suggest_visual": "Try Visual mode?",
+        "hint_visual": "What is said is not enough for me to tell what this video is about.",
+        "sparse_title": "This video has almost no speech",
+        "sparse_text": "From what is said alone the summary will be thin. Visual mode also looks at the frames of "
+                       "the video: it is slower and uses more tokens.",
+        "sparse_visual": "Use Visual mode", "sparse_normal": "Summarize from speech only",
         "from_history": "From history ({date}) · 0 tokens",
         "already_saved": "Already in your history · 0 tokens · press Summarize again to redo it",
         "update_available": "New version {v} available",
@@ -158,14 +183,16 @@ STRINGS = {
         "err_no_claude": "Claude Code not found. Point to it in Settings or use an API key.",
         "err_unexpected": "Unexpected error: {detail}\nDetails are in the log (About > Log).",
         "welcome_title": "Welcome to Destil Video",
-        "welcome_what": "Paste a YouTube link and Destil Video gives you a summary of the video. It reads the "
-                        "captions, never downloads the video, and Claude, by Anthropic, writes the summary.",
+        "welcome_what": "Paste a YouTube link and Destil Video gives you a summary of the video. Normally it only "
+                        "reads the captions, without downloading the video, and Claude, by Anthropic, writes the "
+                        "summary. Visual mode also downloads the video at low quality to look at its frames, and "
+                        "deletes it afterwards.",
         "welcome_needs": "Use your Claude account (with Claude Code installed; the app asks you to sign in) or an "
                          "Anthropic API key. Choose it now in Settings.",
         "welcome_whisper": "If a video has no captions, it is transcribed on your computer with Whisper. The first "
                            "time downloads a model (about 1.6 GB with an NVIDIA GPU, 0.5 GB without one).",
-        "welcome_privacy": "Only the title, description and transcript are sent to Anthropic. History and settings "
-                           "stay on your computer.",
+        "welcome_privacy": "Only the title, description and transcript are sent to Anthropic, plus some frames in "
+                           "Visual mode. History and settings stay on your computer.",
         "welcome_start": "Set up the connection",
         "notice_youtube": "Destil Video is not affiliated with YouTube or Anthropic. Use it with public videos for "
                           "personal use; respecting each video's rights is the user's responsibility.",

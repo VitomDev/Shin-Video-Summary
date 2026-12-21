@@ -142,6 +142,22 @@ class WelcomeDialog(Dialog):
         SettingsDialog(self.app)
 
 
+class ChoiceDialog(Dialog):
+    """A question with buttons: choices are (label, action), the first one is the main one."""
+
+    def __init__(self, app, title, text, choices):
+        super().__init__(app, title)
+        self.label(self, title, font=HEAD).pack(anchor="w")
+        self.label(self, text, font=(FAMILY, 10), wraplength=440).pack(anchor="w", pady=(8, 0))
+        row = tk.Frame(self, bg=BG)
+        row.pack(fill="x", pady=(16, 0))
+        for i, (label, action) in enumerate(choices):
+            flat_button(row, label, lambda a=action: (self.destroy(), a()), primary=i == 0).pack(
+                side="right", padx=(6, 0), ipady=2)
+        flat_button(row, t("cancel"), self.destroy).pack(side="right")
+        self.show()
+
+
 class LoginDialog(Dialog):
     """Asks to sign in to Claude, runs `claude auth login` in the background and calls on_done() once signed in."""
 
@@ -635,6 +651,10 @@ class App(tk.Tk):
         self.length_box, self.length = combo(top, [(k, t("length_" + k)) for k in core.LENGTHS],
                                              self.cfg["length"])
         self.length_box.pack(side="left", padx=(0, 8), ipady=3)
+        self.modes = [(k, t("mode_" + k)) for k in ("normal", "visual")]
+        self.mode_box, self.mode = combo(top, self.modes, "normal")  # always starts in Normal
+        self.mode_box.pack(side="left", padx=(0, 8), ipady=3)
+        self.mode_box.bind("<<ComboboxSelected>>", lambda e: self.mode_changed())
         self.btn = flat_button(top, t("summarize"), self.run, primary=True)
         self.btn.pack(side="left", ipady=4)
 
@@ -647,6 +667,8 @@ class App(tk.Tk):
         self.status = tk.Label(bottom, text=t("hint"), bg=BG, fg=MUTED, font=SMALL, anchor="w")
         self.status.pack(side="left")
         self.update_link = tk.Label(bottom, text="", bg=BG, fg=ACCENT, font=SMALL, cursor="hand2")
+        self.suggest = tk.Label(bottom, text=t("suggest_visual"), bg=BG, fg=ACCENT, font=BOLD, cursor="hand2")
+        self.suggest.bind("<Button-1>", lambda e: self.use_visual())
         for text, cmd in ((t("about"), self.about), (t("settings"), self.settings), (t("history"), self.history),
                           (t("export"), self.export), (t("ask"), self.ask), (t("copy"), self.copy)):
             flat_button(bottom, text, cmd).pack(side="right")
@@ -766,6 +788,30 @@ class App(tk.Tk):
         self.show_text(f"{it['title']}\n{it['channel']} · {it['duration']}\n\n{it['summary']}")
         self.current, self.shown_key = it, it["key"]
         self.status.config(text=msg or t("from_history", date=it["date"]))
+        if it.get("visual_hint") and it.get("mode", "normal") == "normal":
+            self.out.insert("1.0", t("hint_visual") + "\n\n")
+            self.show_suggest()
+        else:
+            self.suggest.pack_forget()
+
+    def show_suggest(self):
+        self.suggest.pack(side="left", padx=(10, 0))
+
+    def mode_changed(self):
+        if self.mode() == "visual":
+            self.set_status(t("mode_visual_hint"))
+
+    def set_mode(self, mode):
+        self.mode_box.set(dict(self.modes)[mode])
+
+    def use_visual(self):
+        """Summarize the video on screen (or in the link field) again in Visual mode."""
+        self.suggest.pack_forget()
+        self.set_mode("visual")
+        if self.current and not self.url.get().strip():
+            self.url.insert(0, self.current["url"])
+        self.shown_key = core.video_key(self.url.get().strip())  # redo even if it is in the history
+        self.run()
 
     def busy(self, on):
         self.btn.config(text=t("cancel") if on else t("summarize"), command=self.cancel if on else self.run)
@@ -776,13 +822,15 @@ class App(tk.Tk):
             self.bar.stop()
             self.bar.pack_forget()
 
-    def run(self):
+    def run(self, pre=None, force=False):
+        """pre: (info, text, segments) already fetched; force: skip the little-speech check."""
         link = self.url.get().strip()
         if not link or self.token:
             return
-        key = core.video_key(link)
+        key, mode = core.video_key(link), self.mode()
         cached = next((it for it in storage.load_history() if it.get("key") == key), None)
-        if cached and self.shown_key != key:  # already summarized: free, unless asked again
+        # already summarized: free, unless asked again. A Visual summary also serves Normal.
+        if cached and self.shown_key != key and (mode == "normal" or cached.get("mode") == "visual"):
             self.show_entry(cached, t("already_saved"))
             return
         if self.cfg["backend"] == "api" and not self.cfg["api_key"] or \
@@ -790,19 +838,21 @@ class App(tk.Tk):
             self.set_status(t("err_no_key" if self.cfg["backend"] == "api" else "err_no_claude"))
             SettingsDialog(self)
             return
-        if self.cfg["backend"] == "cli" and not self.ensure_login():
+        if self.cfg["backend"] == "cli" and not self.ensure_login(lambda: self.run(pre, force)):
             return
         self.token = core.CancelToken()
         self.out.delete("1.0", "end")
+        self.suggest.pack_forget()
         self.busy(True)
-        threading.Thread(target=self.work, args=(link, key, self.length(), self.token), daemon=True).start()
+        threading.Thread(target=self.work, args=(link, key, self.length(), mode, pre, force, self.token),
+                         daemon=True).start()
 
-    def ensure_login(self):
-        """With Claude Code, check it is signed in; if not, ask to sign in and summarize afterwards."""
+    def ensure_login(self, then=None):
+        """With Claude Code, check it is signed in; if not, ask to sign in and carry on afterwards."""
         claude = core.find_claude(self.cfg["claude_path"])
         if core.cli_logged_in(claude) is False:
             self.set_status(t("err_cli_login"))
-            LoginDialog(self, claude, on_done=self.run)
+            LoginDialog(self, claude, on_done=then or self.run)
             return False
         return True
 
@@ -813,19 +863,29 @@ class App(tk.Tk):
             self.busy(False)
             self.status.config(text=t("cancelled"))
 
-    def work(self, link, key, length, token):
+    def work(self, link, key, length, mode, pre, force, token):
         t0 = time.time()
         cfg = dict(self.cfg)
+        visual = mode == "visual"
         try:
-            info, text = core.get_transcript(link, self.status_cb, token, cfg["use_whisper"])
-            summary, tokens = core.summarize(info, text, cfg, length, token, self.status_cb)
+            info, text, segments = pre or core.get_transcript(link, self.status_cb, token, cfg["use_whisper"],
+                                                              need_speech=not visual)
+            if not visual and not force and core.speech_is_sparse(text, info.get("duration")):
+                self.after(0, self.offer_visual, token, (info, text, segments))
+                return
+            frames = core.get_frames(link, info.get("duration"), self.status_cb, token) if visual else None
+            summary, tokens = core.summarize(info, text, cfg, length, token, self.status_cb,
+                                             frames=frames, segments=segments)
+            summary, hint = (summary, False) if visual else core.split_visual_hint(summary)
             saved = core.estimated_savings(cfg["backend"])
             entry = {"key": key, "url": link, "title": info.get("title") or "",
                      "channel": info.get("channel") or info.get("uploader") or "",
                      "duration": info.get("duration_string") or "", "date": time.strftime("%d/%m/%Y %H:%M"),
-                     "model": cfg["model"], "length": length, "tokens": tokens, "saved": saved,
-                     "summary": summary, "transcript": text, "qa": []}
-            msg = t("done", secs=f"{time.time() - t0:.0f}", tokens=fmt(tokens), saved=fmt(saved))
+                     "model": cfg["model"], "length": length, "mode": mode, "visual_hint": hint,
+                     "tokens": tokens, "saved": saved, "summary": summary, "transcript": text, "qa": []}
+            secs = f"{time.time() - t0:.0f}"
+            msg = (t("done_visual", secs=secs, tokens=fmt(tokens), frames=len(frames), saved=fmt(saved))
+                   if visual else t("done", secs=secs, tokens=fmt(tokens), saved=fmt(saved)))
             result = (entry, None, msg)
         except core.Cancelled:
             return
@@ -833,7 +893,20 @@ class App(tk.Tk):
             result = (None, error_text(e), t("failed"))
             if isinstance(e, core.UserError) and e.key == "err_cli_login":
                 self.after(0, lambda: self.token is token and self.after_idle(self.ensure_login))
+            if isinstance(e, core.UserError) and e.key == "err_no_captions":
+                self.after(0, lambda: self.after_idle(self.show_suggest))
         self.after(0, self.done, token, *result)
+
+    def offer_visual(self, token, pre):
+        """The video has almost no speech: ask before spending tokens on a thin summary."""
+        if token is not self.token:  # cancelled meanwhile
+            return
+        self.token = None
+        self.busy(False)
+        self.set_status(t("sparse_title"))
+        ChoiceDialog(self, t("sparse_title"), t("sparse_text"),
+                     [(t("sparse_visual"), lambda: (self.set_mode("visual"), self.run(pre=pre))),
+                      (t("sparse_normal"), lambda: self.run(pre=pre, force=True))])
 
     def done(self, token, entry, error, msg):
         if token is not self.token:  # cancelled meanwhile
@@ -846,7 +919,6 @@ class App(tk.Tk):
         else:
             self.show_text(error)
             self.status.config(text=msg)
-
 
 def main():
     storage.setup_logging()

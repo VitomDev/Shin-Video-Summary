@@ -6,7 +6,8 @@ A small desktop app that summarizes YouTube videos. Paste a link, press Enter, g
 
 ## Features
 
-- **Summaries from the transcript.** Reads the video's captions with [yt-dlp](https://github.com/yt-dlp/yt-dlp); the video itself is never downloaded. Videos without captions are transcribed on your computer with [faster-whisper](https://github.com/SYSTRAN/faster-whisper).
+- **Summaries from the transcript.** Reads the video's captions with [yt-dlp](https://github.com/yt-dlp/yt-dlp); in Normal mode the video itself is never downloaded. Videos without captions are transcribed on your computer with [faster-whisper](https://github.com/SYSTRAN/faster-whisper).
+- **Visual mode** for videos where what is shown matters: it also downloads the video at low quality, picks up to 60 frames at scene changes, and sends them with the transcript. It takes longer and uses about 2 to 3 times more tokens. If a video has almost no speech, or Claude cannot tell what it is about from the transcript, the app suggests it.
 - **Short, normal or detailed** summaries, in the app's language, the video's language, or Spanish, English, French, German, Italian or Portuguese.
 - **Ask about the video.** Questions are answered from the transcript.
 - **History** of every summary, with search. A video you already summarized opens instantly at no cost, whatever form its link takes.

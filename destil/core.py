@@ -43,6 +43,16 @@ LEAN_OVERHEAD = {"cli": 1_400, "api": 0}
 
 CHUNK_CHARS = 350_000  # about 90k tokens: long transcripts are summarized in parts
 
+# Visual mode: frames sent with the transcript. A 640x360 frame costs about 300 tokens.
+FRAME_EVERY = 15  # aim for one frame per this many seconds of video...
+MIN_FRAMES, MAX_FRAMES = 8, 60  # ...within these bounds
+FRAME_WIDTH = 640
+# Formats tried in order. YouTube refuses some (AV1 often answers 403), so H.264 goes first.
+VIDEO_FORMATS = ("bv*[height<=360][vcodec^=avc1]", "bv*[height<=480][vcodec^=avc1]", "18",
+                 "bv*[height<=480]", "wv*")
+SPARSE_WORDS_PER_MIN = 40  # below this a video has too little speech for a transcript-only summary
+NEEDS_VISUAL = "[NEEDS_VISUAL]"
+
 
 def estimated_savings(backend):
     return CLEAN_SESSION_OVERHEAD - LEAN_OVERHEAD.get(backend, 0)
@@ -113,6 +123,24 @@ def json3_text(data):
     return re.sub(r"\s+", " ", " ".join(parts)).strip()
 
 
+def json3_segments(data):
+    """[(start seconds, text)] of a json3 caption track, empty lines left out."""
+    out = []
+    for ev in data.get("events", []):
+        text = re.sub(r"\s+", " ", "".join(s.get("utf8", "") for s in ev.get("segs", []))).strip()
+        if text:
+            out.append((ev.get("tStartMs", 0) / 1000, text))
+    return out
+
+
+def speech_is_sparse(text, duration):
+    """True when a video says too little for a transcript-only summary (music, silent demos...)."""
+    words = len((text or "").split())
+    if not duration:
+        return words == 0
+    return words / max(duration / 60, 0.5) < SPARSE_WORDS_PER_MIN
+
+
 def friendly_error(exc):
     msg = str(exc).lower()
     rules = [
@@ -133,7 +161,9 @@ def friendly_error(exc):
     return UserError("err_youtube")
 
 
-def get_transcript(link, status, token, use_whisper=True):
+def get_transcript(link, status, token, use_whisper=True, need_speech=True):
+    """Return (info, text, segments). segments are [(start seconds, text)], possibly empty.
+    With need_speech=False (visual mode) a video without captions or Whisper gives empty text."""
     from yt_dlp import YoutubeDL
     from yt_dlp.utils import DownloadError
 
@@ -152,15 +182,17 @@ def get_transcript(link, status, token, use_whisper=True):
             if info.get("is_live") or info.get("live_status") == "is_live":
                 raise UserError("err_live")
             track = pick_track(info)
-            text = json3_text(json.loads(ydl.urlopen(track).read().decode("utf-8"))) if track else ""
+            data = json.loads(ydl.urlopen(track).read().decode("utf-8")) if track else {}
+            text, segments = json3_text(data), json3_segments(data)
     except DownloadError as e:
         raise friendly_error(e)
     token.check()
     if len(text) < 200:
-        if not use_whisper:
+        if use_whisper:
+            text, segments = whisper_text(link, status, token)
+        elif need_speech:
             raise UserError("err_no_captions")
-        text = whisper_text(link, status, token)
-    return info, text
+    return info, text, segments
 
 
 def whisper_text(link, status, token):
@@ -174,7 +206,7 @@ def whisper_text(link, status, token):
         def hook(_):
             token.check()
 
-        opts = {"quiet": True, "no_warnings": True, "format": "bestaudio", "noplaylist": True,
+        opts = {"quiet": True, "no_warnings": True, "noprogress": True, "format": "bestaudio", "noplaylist": True,
                 "outtmpl": os.path.join(tmp, "a.%(ext)s"), "progress_hooks": [hook]}
         try:
             with YoutubeDL(opts) as ydl:
@@ -196,6 +228,7 @@ def cuda_available():
 
 
 def transcribe(audio, status, token):
+    """Return (text, segments) of an audio file."""
     from faster_whisper import WhisperModel
 
     def run(model):
@@ -203,9 +236,10 @@ def transcribe(audio, status, token):
         out = []
         for seg in segments:
             token.check()
-            out.append(seg.text.strip())
+            if seg.text.strip():
+                out.append((seg.start, seg.text.strip()))
             status("st_transcribing", pct=min(99, int(100 * seg.end / max(info.duration, 1))))
-        return " ".join(out)
+        return " ".join(text for _, text in out), out
 
     if cuda_available():
         try:
@@ -217,6 +251,194 @@ def transcribe(audio, status, token):
             log.warning("Whisper on GPU failed; falling back to CPU", exc_info=True)
     status("st_whisper_cpu")
     return run(WhisperModel("small", device="cpu", compute_type="int8"))
+
+
+# ---------- frames (visual mode) ----------
+
+def frame_budget(duration):
+    return max(MIN_FRAMES, min(MAX_FRAMES, int((duration or 0) // FRAME_EVERY) + 1))
+
+
+def get_frames(link, duration, status, token):
+    """Download the video at low quality and return [(seconds, jpeg bytes)]. The file is deleted."""
+    tmp = tempfile.mkdtemp(prefix="destil_")
+    try:
+        path = download_video(link, tmp, status, token)
+        return extract_frames(path, frame_budget(duration), duration, status, token)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def download_video(link, folder, status, token):
+    from yt_dlp import YoutubeDL
+    from yt_dlp.utils import DownloadError
+
+    def hook(d):
+        token.check()
+        total = d.get("total_bytes") or d.get("total_bytes_estimate")
+        if d.get("status") == "downloading" and total:
+            status("st_video", pct=min(99, int(100 * d.get("downloaded_bytes", 0) / total)))
+
+    status("st_video", pct=0)
+    error = None
+    for fmt in VIDEO_FORMATS:
+        opts = {"quiet": True, "no_warnings": True, "noprogress": True, "format": fmt, "noplaylist": True,
+                "outtmpl": os.path.join(folder, "v.%(ext)s"), "progress_hooks": [hook]}
+        try:
+            with YoutubeDL(opts) as ydl:
+                ydl.download([link])
+            files = [f for f in glob.glob(os.path.join(folder, "v.*")) if not f.endswith(".part")]
+            if files:
+                return files[0]
+        except DownloadError as e:
+            token.check()
+            msg = str(e).lower()
+            if "403" not in msg and "format is not available" not in msg:
+                raise friendly_error(e)
+            log.info("Video format %s refused, trying the next one: %s", fmt, e)
+            error = e
+        for f in glob.glob(os.path.join(folder, "v.*")):  # leftovers of a refused format
+            try:
+                os.remove(f)
+            except OSError:
+                pass
+    raise friendly_error(error or DownloadError("no video format"))
+
+
+def pick_frame_times(keys, budget, duration):
+    """Choose up to `budget` keyframe times: the timeline is split into equal windows and each
+    window keeps its biggest scene change, so frames cover the whole video and land on new shots.
+    keys: [(seconds, signature)] where a signature is a tiny grayscale thumbnail (numpy array)."""
+    import numpy as np
+
+    keys = sorted(keys, key=lambda k: k[0])
+    if len(keys) <= budget:
+        return [t for t, _ in keys]
+    change = [float("inf")] + [float(np.abs(b - a).mean()) for (_, a), (_, b) in zip(keys, keys[1:])]
+    end = max(duration or 0, keys[-1][0] + 1e-6)
+    best = {}
+    for (t, _), c in zip(keys, change):
+        w = min(budget - 1, int(t / end * budget))
+        if w not in best or c > best[w][1]:
+            best[w] = (t, c)
+    return sorted(t for t, _ in best.values())
+
+
+def _jpeg(frame, width=FRAME_WIDTH):
+    from fractions import Fraction
+
+    import av
+
+    width = min(width, frame.width) // 2 * 2
+    height = max(2, round(frame.height * width / frame.width / 2) * 2)
+    img = frame.reformat(width=width, height=height, format="yuvj420p")
+    cc = av.CodecContext.create("mjpeg", "w")
+    cc.width, cc.height, cc.pix_fmt, cc.time_base = width, height, "yuvj420p", Fraction(1, 25)
+    return b"".join(bytes(p) for p in cc.encode(img) + cc.encode(None))
+
+
+def _keyframes(path):
+    import av
+
+    container = av.open(path)
+    stream = container.streams.video[0]
+    stream.codec_context.skip_frame = "NONKEY"  # decoding only keyframes is fast
+    return container, container.decode(stream)
+
+
+def extract_frames(path, budget, duration, status, token):
+    import numpy as np
+
+    status("st_frames", pct=0)
+    keys = []
+    container, frames = _keyframes(path)
+    with container:
+        for f in frames:
+            token.check()
+            t = float(f.time or 0)
+            keys.append((t, f.reformat(width=32, height=18, format="gray").to_ndarray().astype(np.float32)))
+            if duration:
+                status("st_frames", pct=min(99, int(100 * t / duration)))
+    wanted = {round(t, 3) for t in pick_frame_times(keys, budget, duration)}
+    out = []
+    container, frames = _keyframes(path)
+    with container:
+        for f in frames:
+            token.check()
+            t = float(f.time or 0)
+            if round(t, 3) in wanted:
+                wanted.discard(round(t, 3))
+                out.append((t, _jpeg(f)))
+    return sorted(out, key=lambda x: x[0])
+
+
+def fmt_time(seconds):
+    s = int(seconds or 0)
+    return f"{s // 3600}:{s // 60 % 60:02d}:{s % 60:02d}" if s >= 3600 else f"{s // 60}:{s % 60:02d}"
+
+
+def timed_lines(segments, every=20):
+    """Group caption segments into lines of about `every` seconds, each starting with [m:ss]."""
+    lines, start, buf = [], None, []
+    for t, text in segments:
+        if start is None:
+            start = t
+        elif t - start >= every:
+            lines.append((start, f"[{fmt_time(start)}] " + " ".join(buf)))
+            start, buf = t, []
+        buf.append(text)
+    if buf:
+        lines.append((start, f"[{fmt_time(start)}] " + " ".join(buf)))
+    return lines
+
+
+def visual_blocks(text, segments, frames):
+    """Content blocks for a visual summary: transcript lines and frames, in time order."""
+    import base64
+
+    blocks = []
+
+    def add_text(s):
+        if blocks and blocks[-1]["type"] == "text":
+            blocks[-1]["text"] += "\n" + s
+        else:
+            blocks.append({"type": "text", "text": s})
+
+    def add_frame(t, jpeg):
+        add_text(f"[Frame at {fmt_time(t)}]")
+        blocks.append({"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
+                                                   "data": base64.b64encode(jpeg).decode("ascii")}})
+
+    if segments:
+        add_text("TRANSCRIPT WITH FRAMES, IN TIME ORDER:")
+        items = [(t, 0, line) for t, line in timed_lines(segments)] + [(t, 1, j) for t, j in frames]
+        for t, kind, value in sorted(items, key=lambda x: (x[0], x[1])):
+            add_frame(t, value) if kind else add_text(value)
+    else:
+        add_text("TRANSCRIPT:\n" + (text.strip() or "(none: the video has no speech or captions)"))
+        add_text("FRAMES, IN TIME ORDER:")
+        for t, jpeg in frames:
+            add_frame(t, jpeg)
+    return blocks
+
+
+def split_blocks(blocks, limit=CHUNK_CHARS):
+    """Split content blocks into parts of at most `limit` characters of text each."""
+    parts, cur, size = [], [], 0
+    for b in blocks:
+        n = len(b.get("text", ""))
+        if cur and size + n > limit:
+            parts.append(cur)
+            cur, size = [], 0
+        if n > limit:  # one huge text block: cut it
+            for i in range(0, n, limit):
+                parts.append([{"type": "text", "text": b["text"][i:i + limit]}])
+            continue
+        cur.append(b)
+        size += n
+    if cur:
+        parts.append(cur)
+    return parts
 
 
 # ---------- prompts ----------
@@ -242,21 +464,46 @@ def _language_rule(lang):
     return f"Write in {lang}." if lang else "Write in the same language as the transcript."
 
 
-def summary_prompt(length, lang):
-    return (
+VISUAL_INTRO = (
+    "You summarize videos from their transcript and from frames taken from the video, each labelled "
+    "with its time. Use the frames for what is shown and not said: on-screen text, slides, code, "
+    "diagrams, demonstrations, actions, places. Combine both into one summary; do not describe the "
+    "frames one by one. The transcript may contain speech-recognition errors: fix them from context. "
+    "It may be missing if the video has no speech: then summarize from the frames. ")
+NEEDS_VISUAL_RULE = (
+    "\nIf the transcript is empty, mostly music or noise, or too unclear to tell what the video is "
+    "about or what happens in it (for example, it clearly depends on what is shown on screen), make "
+    "the very first line exactly " + NEEDS_VISUAL + " and then write the best summary you can.")
+
+
+def summary_prompt(length, lang, visual=False):
+    intro = VISUAL_INTRO if visual else (
         "You summarize videos from their automatic transcript. The transcript may contain speech-"
-        "recognition errors: fix them from context. " + _language_rule(lang) + " "
+        "recognition errors: fix them from context. ")
+    return (
+        intro + _language_rule(lang) + " "
         "Use plain text, no markdown (no #, no **, no tables).\n"
         "Structure: first, one line with the main idea or answer of the video. "
         + LENGTH_RULES.get(length, LENGTH_RULES["normal"]) + " "
         "If the video contains advertising or self-promotion, end with one line that starts with "
         "the word 'Note' translated to the output language, saying where it is and what it promotes.\n"
         "Stay faithful to the content: add no opinions and no outside information."
+        + ("" if visual else NEEDS_VISUAL_RULE)
     )
 
 
-def partial_prompt(lang):
-    return ("You take notes on one part of a long video transcript. " + _language_rule(lang) + " "
+def split_visual_hint(summary):
+    """Strip the model's NEEDS_VISUAL marker: (clean summary, whether it asked for visual mode)."""
+    text = (summary or "").lstrip()
+    if text.startswith(NEEDS_VISUAL):
+        return text[len(NEEDS_VISUAL):].lstrip(), True
+    return summary, False
+
+
+def partial_prompt(lang, visual=False):
+    source = ("transcript and frames (use the frames for what is shown and not said)" if visual
+              else "transcript")
+    return (f"You take notes on one part of a long video, from its {source}. " + _language_rule(lang) + " "
             "Write dense plain-text bullet points starting with '• ' with every fact, example, piece "
             "of advice and promotion in this part, in order. No introduction.")
 
@@ -267,10 +514,14 @@ def ask_prompt(lang):
             "Plain text, no markdown. Be concise.")
 
 
-def build_input(info, text, label="TRANSCRIPT"):
+def video_header(info):
     return (f"Title: {info.get('title')}\nChannel: {info.get('channel') or info.get('uploader')}\n"
             f"Duration: {info.get('duration_string')}\n"
-            f"Description: {(info.get('description') or '')[:800]}\n\n{label}:\n{text}")
+            f"Description: {(info.get('description') or '')[:800]}")
+
+
+def build_input(info, text, label="TRANSCRIPT"):
+    return f"{video_header(info)}\n\n{label}:\n{text}"
 
 
 # ---------- Claude ----------
@@ -369,20 +620,44 @@ class CliLogin:
             self.cancel()
 
 
+def parse_cli_output(out):
+    """The result object of `claude -p`: one JSON object, or the "result" line of stream-json."""
+    try:
+        data = json.loads(out)
+        if isinstance(data, dict):
+            return data
+    except ValueError:
+        pass
+    for line in reversed(out.splitlines()):
+        try:
+            data = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(data, dict) and data.get("type") == "result":
+            return data
+    raise ValueError("no result in Claude Code output")
+
+
 def call_cli(system, content, claude, model, token):
+    """content is text, or a list of content blocks (text and images), sent as stream-json."""
     env = dict(os.environ, ENABLE_CLAUDEAI_MCP_SERVERS="false")
     cmd = [claude, "-p", "--model", model, "--tools", "", "--strict-mcp-config",
-           "--setting-sources", "project", "--no-session-persistence",
-           "--system-prompt", system, "--output-format", "json"]
+           "--setting-sources", "project", "--no-session-persistence", "--system-prompt", system]
+    if isinstance(content, list):
+        cmd += ["--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]
+        payload = json.dumps({"type": "user", "message": {"role": "user", "content": content}}) + "\n"
+    else:
+        cmd += ["--output-format", "json"]
+        payload = content
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                             env=env, cwd=tempfile.gettempdir(), creationflags=NO_WINDOW)
     token.proc = proc
-    out, err = proc.communicate(content.encode("utf-8"))
+    out, err = proc.communicate(payload.encode("utf-8"))
     token.proc = None
     token.check()
     out, err = out.decode("utf-8", "replace"), err.decode("utf-8", "replace")
     try:
-        data = json.loads(out)
+        data = parse_cli_output(out)
     except ValueError:
         detail = (err or out).strip()
         log.error("Claude Code failed (%s): %s", proc.returncode, detail[:2000])
@@ -447,8 +722,12 @@ def test_connection(cfg, token):
     return text
 
 
-def summarize(info, text, cfg, length, token, status):
+def summarize(info, text, cfg, length, token, status, frames=None, segments=None):
+    """Return (summary, tokens). With frames (visual mode) the frames go with the transcript.
+    A transcript-only summary may start with NEEDS_VISUAL: see split_visual_hint()."""
     lang = output_language(cfg["summary_lang"], cfg["ui_lang"])
+    if frames is not None:
+        return summarize_visual(info, text, segments or [], frames, cfg, length, lang, token, status)
     system = summary_prompt(length, lang)
     if len(text) <= CHUNK_CHARS:
         status("st_summarizing")
@@ -459,6 +738,26 @@ def summarize(info, text, cfg, length, token, status):
         status("st_part", i=i, n=len(parts))
         note, used = call_claude(partial_prompt(lang), build_input(info, part, f"TRANSCRIPT, PART {i} OF {len(parts)}"),
                                  cfg, token)
+        notes.append(note)
+        total += used
+    status("st_combining")
+    final, used = call_claude(system, build_input(info, "\n\n".join(notes), "NOTES FROM EACH PART OF THE VIDEO"),
+                              cfg, token)
+    return final, total + used
+
+
+def summarize_visual(info, text, segments, frames, cfg, length, lang, token, status):
+    system = summary_prompt(length, lang, visual=True)
+    header = {"type": "text", "text": video_header(info)}
+    parts = split_blocks(visual_blocks(text, segments, frames))
+    if len(parts) == 1:
+        status("st_summarizing")
+        return call_claude(system, [header] + parts[0], cfg, token)
+    notes, total = [], 0
+    for i, part in enumerate(parts, 1):
+        status("st_part", i=i, n=len(parts))
+        label = {"type": "text", "text": f"PART {i} OF {len(parts)} OF THE VIDEO:"}
+        note, used = call_claude(partial_prompt(lang, visual=True), [header, label] + part, cfg, token)
         notes.append(note)
         total += used
     status("st_combining")

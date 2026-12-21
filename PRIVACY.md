@@ -6,8 +6,8 @@ Destil Video runs on your computer. It has no servers, no accounts and no analyt
 
 | Sent to | What | When |
 | --- | --- | --- |
-| YouTube | Requests for the video page, its captions and, when there are no captions, its audio | Every summary |
-| Anthropic | Video title, channel, duration, the first 800 characters of the description, the transcript, and your questions | Every summary and question |
+| YouTube | Requests for the video page, its captions and, when there are no captions, its audio. In Visual mode, also the video at low quality (360p) | Every summary |
+| Anthropic | Video title, channel, duration, the first 800 characters of the description, the transcript, and your questions. In Visual mode, also up to 60 frames of the video (640 px wide JPEG images) | Every summary and question |
 | GitHub | A request for the latest release version | At startup, if *Tell me about new versions* is on |
 | Hugging Face | A request to download the Whisper model | The first time a video without captions is transcribed |
 
@@ -20,5 +20,7 @@ In the data folder (`%APPDATA%\Destil Video` on Windows, `~/Library/Application 
 - `config.json`: your settings. The API key is encrypted with DPAPI on Windows and kept in the Keychain on macOS.
 - `history.json`: your summaries, their transcripts and your questions (last 500). Delete entries in the History window, or delete the file.
 - `app.log`: an error log, up to about 3 MB, for troubleshooting. It never contains your API key.
+
+In Visual mode the video is downloaded to a temporary folder and deleted as soon as its frames are taken; the frames are not stored.
 
 Uninstalling the app does not delete this folder; delete it by hand if you want to.
