@@ -24,7 +24,7 @@ import urllib.request
 import webbrowser
 from tkinter import filedialog, ttk
 
-__version__ = "1.1.0"
+__version__ = "1.1.1"
 AUTHOR = "VitomDev"
 BASE_DIR = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
 CONFIG_DIR = os.path.join(os.environ.get("APPDATA", os.path.expanduser("~")), "Resumidor")
@@ -361,8 +361,9 @@ class App(tk.Tk):
             pass
         super().__init__()
         self.title("Resumidor")
-        self.geometry("760x620")
-        self.minsize(480, 360)
+        scale = self.winfo_fpixels("1i") / 96  # window sizes in pixels follow the screen's DPI
+        self.geometry(f"{int(760 * scale)}x{int(620 * scale)}")
+        self.minsize(int(480 * scale), int(360 * scale))
         self.configure(bg=BG)
         icon = os.path.join(BASE_DIR, "assets", "icon.ico")
         if os.path.isfile(icon):
@@ -388,12 +389,12 @@ class App(tk.Tk):
         self.btn = flat_button(top, "Resumir", self.run, primary=True)
         self.btn.pack(side="left", ipady=4)
 
-        self.out = tk.Text(self, bg=FIELD, fg=FG, relief="flat", wrap="word", font=FONT,
+        # Pack the bottom bar before the text box so the text box can never push it out of view.
+        bottom = tk.Frame(self, bg=BG)
+        bottom.pack(side="bottom", fill="x", padx=16, pady=(6, 12))
+        self.out = tk.Text(self, bg=FIELD, fg=FG, relief="flat", wrap="word", font=FONT, height=1,
                            padx=14, pady=12, spacing1=2, spacing3=4, insertbackground=FG)
         self.out.pack(fill="both", expand=True, padx=16)
-
-        bottom = tk.Frame(self, bg=BG)
-        bottom.pack(fill="x", padx=16, pady=(6, 12))
         self.status = tk.Label(bottom, text="Pega un enlace de YouTube y pulsa Intro.",
                                bg=BG, fg=MUTED, font=SMALL, anchor="w")
         self.status.pack(side="left", fill="x", expand=True)
@@ -460,6 +461,7 @@ class App(tk.Tk):
 
     def done(self, text, msg):
         self.out.insert("1.0", text)
+        self.out.see("1.0")
         self.bar.stop()
         self.bar.pack_forget()
         self.btn.config(state="normal")
