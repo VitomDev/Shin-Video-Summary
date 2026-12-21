@@ -24,12 +24,22 @@ import urllib.request
 import webbrowser
 from tkinter import filedialog, ttk
 
-__version__ = "1.1.1"
+__version__ = "1.2.0"
 AUTHOR = "VitomDev"
 BASE_DIR = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
 CONFIG_DIR = os.path.join(os.environ.get("APPDATA", os.path.expanduser("~")), "Resumidor")
 CONFIG_FILE = os.path.join(CONFIG_DIR, "config.json")
+HISTORY_FILE = os.path.join(CONFIG_DIR, "history.json")
+HISTORY_MAX = 500
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+# Token-savings estimate. A regular Claude Code session loads its whole context (system prompt,
+# tools, MCP servers, plugins) before doing anything: ~98k tokens in a one-line test with a
+# default setup. Resumidor's lean CLI call loads ~1.4k; the API call has no such overhead.
+# Saved = what that context would have cost minus what this run's overhead cost. It is a
+# conservative floor: a regular session also spends tokens fetching and reading the video page.
+FULL_SESSION_OVERHEAD = 98_000
+LEAN_OVERHEAD = {"cli": 1_400, "api": 0}
 
 MODELS = {  # label -> (Claude Code alias, API model id)
     "Haiku (rápido y barato)": ("haiku", "claude-haiku-5-5"),
@@ -96,6 +106,34 @@ def save_config(cfg):
         data["api_key"] = base64.b64encode(_dpapi(data["api_key"].encode(), True)).decode()
     with open(CONFIG_FILE, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2)
+
+
+# ---------- history ----------
+
+def fmt(n):
+    return f"{n:,}".replace(",", ".")
+
+
+def video_key(link):
+    """Stable key for a YouTube link (its video id), so the same video is found in any URL form."""
+    m = re.search(r"(?:v=|youtu\.be/|shorts/|embed/|live/)([\w-]{11})", link)
+    return m.group(1) if m else link.strip()
+
+
+def load_history():
+    try:
+        with open(HISTORY_FILE, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return []
+
+
+def save_history(items):
+    os.makedirs(CONFIG_DIR, exist_ok=True)
+    tmp = HISTORY_FILE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(items[:HISTORY_MAX], f, ensure_ascii=False, indent=1)
+    os.replace(tmp, HISTORY_FILE)
 
 
 # ---------- transcript ----------
@@ -353,6 +391,73 @@ class AboutDialog(Dialog):
         self.show()
 
 
+class HistoryDialog(Dialog):
+    def __init__(self, app):
+        super().__init__(app, "Historial")
+        self.app = app
+        self.items = load_history()
+        self.resizable(True, True)
+
+        self.label("Historial", font=("Segoe UI Semibold", 12)).pack(anchor="w")
+        self.totals = self.label("", fg=MUTED, font=SMALL)
+        self.totals.pack(anchor="w", pady=(2, 10))
+
+        box = tk.Frame(self, bg=FIELD)
+        box.pack(fill="both", expand=True)
+        self.list = tk.Listbox(box, bg=FIELD, fg=FG, selectbackground=ACCENT, selectforeground="white",
+                               relief="flat", highlightthickness=0, activestyle="none",
+                               font=("Segoe UI", 10), width=70, height=14)
+        scroll = ttk.Scrollbar(box, orient="vertical", command=self.list.yview)
+        self.list.config(yscrollcommand=scroll.set)
+        self.list.pack(side="left", fill="both", expand=True, padx=(8, 0), pady=6)
+        scroll.pack(side="right", fill="y")
+        self.list.bind("<Double-Button-1>", lambda e: self.open())
+        self.list.bind("<Return>", lambda e: self.open())
+        self.list.bind("<Delete>", lambda e: self.delete())
+
+        row = tk.Frame(self, bg=BG)
+        row.pack(fill="x", pady=(12, 0))
+        flat_button(row, "Borrar", self.delete).pack(side="left")
+        flat_button(row, "Abrir", self.open, primary=True).pack(side="right", ipady=2)
+        flat_button(row, "Cerrar", self.destroy).pack(side="right", padx=(0, 6))
+        self.fill()
+        self.show()
+        self.list.focus_set()
+
+    def fill(self):
+        self.list.delete(0, "end")
+        for it in self.items:
+            self.list.insert("end", f"  {it['date']}   {it['title']}  ·  {it['channel']}")
+        if self.items:
+            self.list.selection_set(0)
+        saved = sum(it.get("saved", 0) for it in self.items)
+        used = sum(it.get("tokens", 0) for it in self.items)
+        n = len(self.items)
+        self.totals.config(text=f"{n} resumen{'' if n == 1 else 'es'} · {fmt(used)} tokens usados · "
+                                f"~{fmt(saved)} ahorrados frente a una sesión normal de Claude (estimado)")
+
+    def selected(self):
+        sel = self.list.curselection()
+        return sel[0] if sel else None
+
+    def open(self):
+        i = self.selected()
+        if i is not None:
+            self.app.show_entry(self.items[i])
+            self.destroy()
+
+    def delete(self):
+        i = self.selected()
+        if i is None:
+            return
+        del self.items[i]
+        save_history(self.items)
+        self.fill()
+        if self.items:
+            self.list.selection_clear(0, "end")
+            self.list.selection_set(min(i, len(self.items) - 1))
+
+
 class App(tk.Tk):
     def __init__(self):
         try:  # crisp text on high-DPI screens
@@ -380,6 +485,9 @@ class App(tk.Tk):
         self.option_add("*TCombobox*Listbox.selectBackground", ACCENT)
         style.configure("Horizontal.TProgressbar", background=ACCENT, troughcolor=FIELD,
                         bordercolor=BG, lightcolor=ACCENT, darkcolor=ACCENT)
+        style.configure("Vertical.TScrollbar", background="#33333b", troughcolor=FIELD, bordercolor=FIELD,
+                        lightcolor="#33333b", darkcolor="#33333b", arrowcolor=MUTED, gripcount=0)
+        style.map("Vertical.TScrollbar", background=[("active", "#44444d")])
 
         top = tk.Frame(self, bg=BG)
         top.pack(fill="x", padx=16, pady=(16, 8))
@@ -398,10 +506,11 @@ class App(tk.Tk):
         self.status = tk.Label(bottom, text="Pega un enlace de YouTube y pulsa Intro.",
                                bg=BG, fg=MUTED, font=SMALL, anchor="w")
         self.status.pack(side="left", fill="x", expand=True)
-        for text, cmd in (("Acerca de", lambda: AboutDialog(self)),
-                          ("Ajustes", lambda: SettingsDialog(self)), ("Copiar", self.copy)):
+        for text, cmd in (("Acerca de", lambda: AboutDialog(self)), ("Ajustes", lambda: SettingsDialog(self)),
+                          ("Historial", lambda: HistoryDialog(self)), ("Copiar", self.copy)):
             flat_button(bottom, text, cmd).pack(side="right")
         self.bar = ttk.Progressbar(bottom, mode="indeterminate", length=90)
+        self.shown_key = None  # video shown from history; pressing Resumir again redoes it
 
         try:  # paste a link from the clipboard on start
             clip = self.clipboard_get()
@@ -432,9 +541,27 @@ class App(tk.Tk):
             return None, "No encuentro Claude Code. Conéctalo en Ajustes."
         return (lambda c: summarize_cli(c, claude, cli_model)), None
 
+    def show_text(self, text):
+        self.out.delete("1.0", "end")
+        self.out.insert("1.0", text)
+        self.out.see("1.0")
+
+    def show_entry(self, it, msg=None):
+        self.url.delete(0, "end")
+        self.url.insert(0, it["url"])
+        self.show_text(f"{it['title']}\n{it['channel']} · {it['duration']}\n\n{it['summary']}")
+        self.shown_key = it["key"]
+        self.status.config(text=msg or f"Del historial ({it['date']}) · 0 tokens")
+
     def run(self):
         link = self.url.get().strip()
         if not link or str(self.btn["state"]) == "disabled":
+            return
+        key = video_key(link)
+        cached = next((it for it in load_history() if it["key"] == key), None)
+        if cached and self.shown_key != key:  # already summarized: free, unless asked again
+            self.show_entry(cached, f"Ya lo tenías en el historial · 0 tokens · "
+                                    f"pulsa Resumir otra vez para rehacerlo")
             return
         summarize, err = self.backend()
         if err:
@@ -445,27 +572,38 @@ class App(tk.Tk):
         self.out.delete("1.0", "end")
         self.bar.pack(side="right", padx=8)
         self.bar.start(12)
-        threading.Thread(target=self.work, args=(link, summarize), daemon=True).start()
+        threading.Thread(target=self.work, args=(link, key, summarize), daemon=True).start()
 
-    def work(self, link, summarize):
+    def work(self, link, key, summarize):
         t0 = time.time()
+        entry = None
         try:
             info, text = get_transcript(link, self.set_status)
             self.set_status("Resumiendo…")
             summary, tokens = summarize(build_input(info, text))
-            result = f"{info.get('title')}\n{info.get('channel') or ''} · {info.get('duration_string')}\n\n{summary}"
-            msg = f"Listo en {time.time() - t0:.0f} s · {tokens:,} tokens".replace(",", ".")
+            saved = FULL_SESSION_OVERHEAD - LEAN_OVERHEAD[self.cfg["backend"]]
+            entry = {"key": key, "url": link, "title": info.get("title") or "",
+                     "channel": info.get("channel") or info.get("uploader") or "",
+                     "duration": info.get("duration_string") or "",
+                     "date": time.strftime("%d/%m/%Y %H:%M"), "model": self.cfg["model"],
+                     "tokens": tokens, "saved": saved, "summary": summary}
+            msg = (f"Listo en {time.time() - t0:.0f} s · {fmt(tokens)} tokens · "
+                   f"~{fmt(saved)} ahorrados (estimado)")
         except Exception as e:
-            result, msg = f"Error: {e}", "Ha fallado."
-        self.after(0, self.done, result, msg)
+            summary, msg = f"Error: {e}", "Ha fallado."
+        self.after(0, self.done, entry, summary, msg)
 
-    def done(self, text, msg):
-        self.out.insert("1.0", text)
-        self.out.see("1.0")
+    def done(self, entry, text, msg):
+        if entry:
+            items = [it for it in load_history() if it["key"] != entry["key"]]
+            save_history([entry] + items)
+            self.show_entry(entry, msg)
+        else:
+            self.show_text(text)
+            self.status.config(text=msg)
         self.bar.stop()
         self.bar.pack_forget()
         self.btn.config(state="normal")
-        self.status.config(text=msg)
 
 
 if __name__ == "__main__":

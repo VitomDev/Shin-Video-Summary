@@ -13,6 +13,12 @@ A minimal Windows app that summarizes YouTube videos. Paste a link, press Enter,
 
 The status bar shows the elapsed time and tokens used after each run. **Acerca de** (About) shows the version, license and credits.
 
+## History and token savings
+
+Every summary is saved to `%APPDATA%\Resumidor\history.json` (last 500). **Historial** lists them; open one to read it again or delete it. Summarizing a video that is already in the history shows the saved summary at no cost (any link form of the same video counts); press **Resumir** again to redo it.
+
+Each run also shows an **estimate** of the tokens saved compared with doing the same job in a regular Claude session. A regular Claude Code session loads its whole context (system prompt, tools, MCP servers, plugins) before doing anything: about 98k tokens in a one-line test with a default setup. Resumidor's lean call loads about 1.4k (none with the API), so each summary saves roughly 96.6k tokens. It is a conservative floor: a regular session also spends tokens fetching and reading the video page. The History window shows the running totals.
+
 ## Requirements
 
 - Windows 10/11 x64
