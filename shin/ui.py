@@ -888,6 +888,7 @@ class HistoryDialog(Dialog):
         except OSError:
             self.totals.config(text=t("delete_failed"), fg=ERROR)
             return
+        self.app.deleted(it)
         self.fill()
         if self.view:
             self.list.selection_clear(0, "end")
@@ -969,6 +970,7 @@ class AskDialog(Dialog):
             self.entry["tokens"] = self.entry.get("tokens", 0) + used
             try:
                 storage.upsert_history(self.entry)
+                self.app.saved(self.entry)
             except OSError:
                 self.status.config(text=t("answer_not_saved"), fg=ERROR)
 
@@ -1579,6 +1581,8 @@ class App(tk.Tk):
     def save_entry(self, entry, msg, tries=SAVE_TRIES):
         """Save a summary to the history, trying again for a few seconds if the file is locked."""
         if self.unsaved.get(entry["key"]) is not entry:  # saved meanwhile, or there is a newer one
+            if self.current is entry:
+                self.status.config(text=msg)
             return
         try:
             storage.upsert_history(entry)
@@ -1592,7 +1596,15 @@ class App(tk.Tk):
             self.status.config(text=text)
 
     def saved(self, entry):
-        self.unsaved.pop(entry["key"], None)
+        """entry is in the history file now. Another summary of the same video may still be waiting."""
+        if self.unsaved.get(entry.get("key")) is entry:
+            del self.unsaved[entry["key"]]
+
+    def deleted(self, entry):
+        """The user deleted entry (a copy read from the file) from the history: closing must not save it again."""
+        waiting = self.unsaved.get(entry.get("key"))
+        if waiting and waiting["summary"] == entry.get("summary"):
+            del self.unsaved[entry["key"]]
 
 
 _instance_lock = None  # keeps the single-instance mutex alive while the app runs
