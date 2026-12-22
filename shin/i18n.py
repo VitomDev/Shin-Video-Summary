@@ -70,6 +70,33 @@ STRINGS = {
         "err_no_key": "Falta la clave de la API. Añádela en Ajustes.",
         "err_no_claude": "No encuentro Claude Code. Indica dónde está en Ajustes o elige otra IA.",
         "err_unexpected": "Error inesperado: {detail}\nLos detalles están en el registro (Acerca de > Registro).",
+        "err_captions": "No se han podido descargar los subtítulos: YouTube puede estar limitando las peticiones. "
+                        "Prueba dentro de un rato o activa Whisper en Ajustes.",
+        "err_ai_refused": "{name} no ha querido resumir o responder sobre este contenido. Prueba con otro modelo u otra IA.",
+        "err_ai_empty": "{name} ha enviado una respuesta vacía. Vuelve a probar o elige otro modelo.",
+        "err_ai_cut": "{name} ha llegado a su límite antes de escribir nada. Vuelve a probar, elige una longitud más "
+                      "corta u otro modelo.",
+        "err_ai_json": "{name} ha enviado una respuesta que no se entiende. Puede ser un fallo pasajero, un proxy o una "
+                       "dirección equivocada.",
+        "err_key_chars": "La clave de {name} tiene caracteres que no son válidos. Cópiala otra vez entera.",
+        # saving
+        "incomplete": "Resumen incompleto: la IA llegó a su límite antes de terminar.",
+        "incomplete_answer": "(Respuesta incompleta: la IA llegó a su límite antes de terminar.)",
+        "save_retrying": "No se ha podido guardar en el historial. Reintentando…",
+        "save_failed": "Este resumen no se ha guardado en el historial. Cópialo o expórtalo para no perderlo.",
+        "answer_not_saved": "La respuesta no se ha guardado en el historial.",
+        "history_unreadable": "No se puede leer el historial ahora mismo: puede que otro programa lo tenga abierto. "
+                              "No se ha borrado nada.",
+        "delete_failed": "No se ha podido borrar: el historial no se puede leer o guardar ahora mismo.",
+        "settings_unreadable": "No se pueden leer tus ajustes ahora mismo: puede que otro programa los tenga abiertos. "
+                               "No se han borrado; vuelve a abrir Ajustes en un momento.",
+        "settings_not_saved": "No se han podido guardar los ajustes. Inténtalo otra vez.",
+        "file_damaged": "Un archivo de datos estaba dañado. Se ha apartado como {name} y se ha empezado uno nuevo.",
+        "export_failed": "No se ha podido exportar",
+        "export_failed_text": "No se puede escribir en {name}: {detail}\n\nPuede ser de solo lectura o estar abierto en "
+                              "otro programa. Elige otro nombre u otra carpeta.",
+        "export_again": "Elegir otro archivo",
+        "st_checking": "Comprobando la conexión con la IA…", "checking_account": "Comprobando la sesión…",
         # welcome
         "welcome_title": "Bienvenido a Shin Video Summary",
         "welcome_what": "Pega un enlace de YouTube y Shin Video Summary te da un resumen del vídeo. Normalmente solo lee "
@@ -143,6 +170,7 @@ STRINGS = {
         # ask
         "ask_title": "Preguntar sobre el vídeo",
         "ask_hint": "Responde con la transcripción del vídeo. Cada pregunta gasta tokens.",
+        "ask_hint_summary": "Este vídeo no tiene transcripción: responde con el resumen. Cada pregunta gasta tokens.",
         "thinking": "Pensando…", "answer_tokens": "{tokens} tokens",
         # other AI providers
         "done_plain": "Listo en {secs} s · {tokens} tokens",
@@ -248,6 +276,32 @@ STRINGS = {
         "err_no_key": "The API key is missing. Add it in Settings.",
         "err_no_claude": "Claude Code not found. Point to it in Settings or choose another AI.",
         "err_unexpected": "Unexpected error: {detail}\nDetails are in the log (About > Log).",
+        "err_captions": "Could not download the captions: YouTube may be limiting requests. Try again in a while or "
+                        "turn on Whisper in Settings.",
+        "err_ai_refused": "{name} declined to summarize or answer about this content. Try another model or another AI.",
+        "err_ai_empty": "{name} sent an empty answer. Try again or choose another model.",
+        "err_ai_cut": "{name} reached its limit before writing anything. Try again, or choose a shorter length or "
+                      "another model.",
+        "err_ai_json": "{name} sent an answer that cannot be understood. It may be a passing failure, a proxy or a "
+                       "wrong address.",
+        "err_key_chars": "The {name} key has characters that are not valid. Copy the whole key again.",
+        "incomplete": "Incomplete summary: the AI reached its limit before finishing.",
+        "incomplete_answer": "(Incomplete answer: the AI reached its limit before finishing.)",
+        "save_retrying": "Could not save to the history. Trying again…",
+        "save_failed": "This summary is not saved in the history. Copy or export it so you do not lose it.",
+        "answer_not_saved": "The answer is not saved in the history.",
+        "history_unreadable": "The history cannot be read right now: another program may have it open. Nothing was "
+                              "deleted.",
+        "delete_failed": "Could not delete it: the history cannot be read or saved right now.",
+        "settings_unreadable": "Your settings cannot be read right now: another program may have them open. They were "
+                               "not deleted; open Settings again in a moment.",
+        "settings_not_saved": "Could not save the settings. Try again.",
+        "file_damaged": "A data file was damaged. It was set aside as {name} and a new one was started.",
+        "export_failed": "Could not export",
+        "export_failed_text": "Cannot write to {name}: {detail}\n\nIt may be read-only or open in another program. "
+                              "Choose another name or folder.",
+        "export_again": "Choose another file",
+        "st_checking": "Checking the connection to the AI…", "checking_account": "Checking the account…",
         "welcome_title": "Welcome to Shin Video Summary",
         "welcome_what": "Paste a YouTube link and Shin Video Summary gives you a summary of the video. Normally it only "
                         "reads the captions, without downloading the video, and the AI you choose writes the "
@@ -317,6 +371,7 @@ STRINGS = {
         "plural_one": "y", "plural_s": "ies", "search": "Search history…", "delete": "Delete", "open": "Open",
         "ask_title": "Ask about the video",
         "ask_hint": "Answers come from the video's transcript. Each question uses tokens.",
+        "ask_hint_summary": "This video has no transcript: answers come from the summary. Each question uses tokens.",
         "thinking": "Thinking…", "answer_tokens": "{tokens} tokens",
         # other AI providers
         "done_plain": "Done in {secs} s · {tokens} tokens",
