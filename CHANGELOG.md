@@ -1,23 +1,6 @@
 # Changelog
 
-## Unreleased
-
-### Added
-- **Visual mode**: next to Summarize, choose Normal or Visual. Visual mode also looks at up to 60 frames of the video, chosen at scene changes, to summarize what is shown and not said.
-- The app suggests Visual mode when a video has almost no speech (before spending tokens) or when Claude cannot tell what the video is about from the transcript.
-- Sign in to Claude from the app: when Claude Code is not signed in, the app asks and opens the sign-in in the browser. Settings shows the signed-in account.
-
-### Changed
-- Redesigned main window: header with the app name and navigation (History, Settings, About), link and options in one card with labels, summaries with styled title, sections and bullets, and the summary actions (Copy, Ask, Export) grouped apart and disabled until there is a summary.
-- The taskbar shows the app's icon also when it runs from source.
-- Smooth mouse-wheel scrolling in the summary and in Ask.
-
-### Fixed
-- Whisper no longer tries the GPU when the CUDA libraries (cuBLAS 12, cuDNN 9) are missing. Before, it downloaded the 1.6 GB model, failed, and could hang on the next try.
-- Fewer YouTube download errors (HTTP 403): yt-dlp now solves YouTube's challenges with yt-dlp-ejs and Deno, which ships inside the app (Node or Bun are used too if installed), and refused audio formats fall back to others.
-- Claude Code calls no longer carry your CLAUDE.md, memory and environment context: about 1.2k fewer tokens per call, and no confusing instructions next to the video.
-
-## 2.0.0 — 2026-12-21
+## 1.3.0 — 2026-12-22
 
 Renamed from Resumidor to **Destil Video**. Settings and history are copied over on first launch.
 
@@ -36,14 +19,23 @@ Renamed from Resumidor to **Destil Video**. Settings and history are copied over
 - Error log, privacy notes, third-party license notices, and a YouTube disclaimer.
 - macOS support in the code and a macOS build script (not yet tested on a Mac).
 - Tests and a GitHub Actions release workflow.
+- **Visual mode**: next to Summarize, choose Normal or Visual. Visual mode also looks at up to 60 frames of the video, chosen at scene changes, to summarize what is shown and not said.
+- The app suggests Visual mode when a video has almost no speech (before spending tokens) or when Claude cannot tell what the video is about from the transcript.
+- Sign in to Claude from the app: when Claude Code is not signed in, the app asks and opens the sign-in in the browser. Settings shows the signed-in account.
 
 ### Changed
 - License changed to MIT.
 - The token-savings estimate now compares against a clean Claude Code session (about 37k tokens of starting context) instead of one measured with many connectors (98k), so it holds for any setup.
 - Claude Code is looked up on `PATH`, `~/.local/bin` and the npm global folder first; the copy bundled with the Claude desktop app is only a last resort.
+- Redesigned main window: header with the app name and navigation (History, Settings, About), link and options in one card with labels, summaries with styled title, sections and bullets, and the summary actions (Copy, Ask, Export) grouped apart and disabled until there is a summary.
+- The taskbar shows the app's icon also when it runs from source.
+- Smooth mouse-wheel scrolling in the summary and in Ask.
 
 ### Fixed
 - Transcribing videos without captions failed with PyAV 17 and later; PyAV is now pinned below 17.
+- Whisper no longer tries the GPU when the CUDA libraries (cuBLAS 12, cuDNN 9) are missing. Before, it downloaded the 1.6 GB model, failed, and could hang on the next try.
+- Fewer YouTube download errors (HTTP 403): yt-dlp now solves YouTube's challenges with yt-dlp-ejs and Deno, which ships inside the app (Node or Bun are used too if installed), and refused audio formats fall back to others.
+- Claude Code calls no longer carry your CLAUDE.md, memory and environment context: about 1.2k fewer tokens per call, and no confusing instructions next to the video.
 
 ## 1.2.0 — 2026-12-21
 - Summary history, free re-opening of videos already summarized, and a token-savings estimate.
