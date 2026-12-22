@@ -74,8 +74,8 @@ STRINGS = {
                         "Prueba dentro de un rato o activa Whisper en Ajustes.",
         "err_ai_refused": "{name} no ha querido resumir o responder sobre este contenido. Prueba con otro modelo u otra IA.",
         "err_ai_empty": "{name} ha enviado una respuesta vacía. Vuelve a probar o elige otro modelo.",
-        "err_ai_cut": "{name} ha llegado a su límite antes de escribir nada. Vuelve a probar, elige una longitud más "
-                      "corta u otro modelo.",
+        "err_ai_cut": "{name} ha llegado a su límite antes de terminar y no ha devuelto el texto. Vuelve a probar, elige "
+                      "una longitud más corta u otro modelo.",
         "err_ai_json": "{name} ha enviado una respuesta que no se entiende. Puede ser un fallo pasajero, un proxy o una "
                        "dirección equivocada.",
         "err_key_chars": "La clave de {name} tiene caracteres que no son válidos. Cópiala otra vez entera.",
@@ -280,8 +280,8 @@ STRINGS = {
                         "turn on Whisper in Settings.",
         "err_ai_refused": "{name} declined to summarize or answer about this content. Try another model or another AI.",
         "err_ai_empty": "{name} sent an empty answer. Try again or choose another model.",
-        "err_ai_cut": "{name} reached its limit before writing anything. Try again, or choose a shorter length or "
-                      "another model.",
+        "err_ai_cut": "{name} reached its limit before finishing and did not return the text. Try again, or choose a "
+                      "shorter length or another model.",
         "err_ai_json": "{name} sent an answer that cannot be understood. It may be a passing failure, a proxy or a "
                        "wrong address.",
         "err_key_chars": "The {name} key has characters that are not valid. Copy the whole key again.",

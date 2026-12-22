@@ -1033,6 +1033,25 @@ def parse_cli_output(out):
     raise ValueError("no result in Claude Code output")
 
 
+# Claude Code reports the output limit as an API error, with this text and stop_reason "stop_sequence".
+CLI_LIMIT = re.compile(r"output token maximum|context window limit", re.I)
+
+
+def streamed_text(out):
+    """What Claude wrote before an error. Only stream-json has it: with one JSON object it is lost.
+    Claude Code asks for the rest a few times, so the pieces follow one another."""
+    text = ""
+    for line in out.splitlines():
+        try:
+            data = json.loads(line)
+        except ValueError:
+            continue
+        message = data.get("message") if isinstance(data, dict) and data.get("type") == "assistant" else None
+        if message and message.get("model") != "<synthetic>":  # that one is Claude Code's own error text
+            text += "".join(b.get("text", "") for b in message.get("content") or [] if b.get("type") == "text")
+    return text
+
+
 def call_cli(system, content, claude, model, token):
     """content is text, or a list of content blocks (text and images), sent as stream-json."""
     env = dict(os.environ, **CLI_ENV)
@@ -1059,16 +1078,20 @@ def call_cli(system, content, claude, model, token):
         if "login" in detail.lower() or "auth" in detail.lower():
             raise UserError("err_cli_login")
         raise UserError("err_cli", detail=detail[:300] or str(code))
-    if data.get("is_error"):
-        detail = storage.redact(data.get("result") or "; ".join(map(str, data.get("errors") or [])))
+    text, reason = data.get("result"), data.get("stop_reason")
+    if data.get("is_error") and reason not in REFUSED:  # a refusal comes as an error too
+        detail = storage.redact(text or "; ".join(map(str, data.get("errors") or [])))
         log.error("Claude Code error: %s", detail)
-        if "login" in detail.lower() or "auth" in detail.lower():
+        if CLI_LIMIT.search(detail):
+            text, reason = streamed_text(out), "max_tokens"
+        elif "login" in detail.lower() or "auth" in detail.lower():
             raise UserError("err_cli_login")
-        raise UserError("err_cli", detail=detail[:300])
+        else:
+            raise UserError("err_cli", detail=detail[:300])
     u = data.get("usage", {})
     tokens = sum(u.get(k, 0) for k in ("input_tokens", "cache_creation_input_tokens",
                                        "cache_read_input_tokens", "output_tokens"))
-    return finish_answer(data.get("result"), data.get("stop_reason"), "Claude"), tokens
+    return finish_answer(text, reason, "Claude"), tokens
 
 
 # Current Claude models think before they answer and that counts as output too: with a low limit the
