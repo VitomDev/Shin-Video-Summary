@@ -192,9 +192,10 @@ def _read_json(path, kind):
         problem = "unexpected content"
     except (ValueError, RecursionError) as e:
         problem = type(e).__name__
-    bad = path + ".bad"
-    if os.path.exists(bad):
-        bad = f"{path}.{time.strftime('%Y%m%d-%H%M%S')}-{time.time_ns() % 10**6:06d}.bad"
+    bad, stamp, n = path + ".bad", time.strftime("%Y%m%d-%H%M%S"), 0
+    while os.path.exists(bad):
+        n += 1
+        bad = f"{path}.{stamp}-{n}.bad"
     try:
         _patiently(lambda: os.rename(path, bad))
     except OSError as e:
