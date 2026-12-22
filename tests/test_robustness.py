@@ -648,21 +648,25 @@ class ShimTest(unittest.TestCase):
 
 @unittest.skipUnless(sys.platform == "win32", "the single instance is Windows-only")
 class SecondStartTest(unittest.TestCase):
+    """Other starts are other processes: a mutex belongs to its handles, so each one needs its own."""
+
     def setUp(self):
         import ctypes
         self.k32 = ctypes.WinDLL("kernel32")
         self.k32.CreateMutexW.restype = ctypes.c_void_p
         self.k32.CloseHandle.argtypes = [ctypes.c_void_p]
         name = f"VitomDev.ShinTest.{os.getpid()}.{time.time_ns()}"  # not the one of the installed app
-        for patch in (mock.patch.object(ui, "APP_ID", name), mock.patch.object(ui, "_instance_lock", None)):
+        for patch in (mock.patch.object(ui, "APP_ID", name), mock.patch.object(ui, "_instance_lock", None),
+                      mock.patch.object(ui, "_waiting_lock", None)):
             patch.start()
             self.addCleanup(patch.stop)
         self.first = self.k32.CreateMutexW(None, False, "Local\\" + name)
 
     def tearDown(self):
         self.k32.CloseHandle(self.first)
-        if ui._instance_lock:
-            self.k32.CloseHandle(ui._instance_lock)
+        for lock in (ui._instance_lock, ui._waiting_lock):
+            if lock:
+                self.k32.CloseHandle(lock)
 
     def test_waits_for_the_one_that_is_closing(self):
         seen = []
@@ -684,6 +688,68 @@ class SecondStartTest(unittest.TestCase):
     def test_does_not_wait_for_ever(self):
         with mock.patch.object(ui, "show_open_window", return_value=False), mock.patch.object(ui, "CLOSING_WAIT", 0.3):
             self.assertFalse(ui.already_running())
+
+    def test_only_one_start_replaces_a_hung_one(self):
+        script = ("import sys, time\nfrom shin import ui\nui.APP_ID, ui.CLOSING_WAIT = sys.argv[1], 1\n"
+                  "ui.show_open_window = lambda: False\nprint(ui.already_running(), flush=True)\nsys.stdin.read()")
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+        def start():
+            return subprocess.Popen([sys.executable, "-c", script, ui.APP_ID], cwd=root, text=True,
+                                    stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        starts = [start() for _ in range(3)]
+        try:
+            self.assertEqual(sorted(p.stdout.readline().strip() for p in starts), ["False", "True", "True"])
+            starts.append(start())  # later, with the replacement open
+            self.assertEqual(starts[-1].stdout.readline().strip(), "True")
+        finally:
+            for p in starts:
+                p.communicate("")
+
+
+class UnsavedTest(TempDataTest):
+    """A summary that could not be saved at first, and what the dialogs do with it. Without windows."""
+
+    def setUp(self):
+        super().setUp()
+        self.entry = {"key": "k", "url": "u", "title": "T", "summary": "new"}
+        self.app = mock.Mock(unsaved={"k": self.entry})
+        self.app.saved = lambda e: ui.App.saved(self.app, e)
+        self.app.deleted = lambda e: ui.App.deleted(self.app, e)
+
+    def ask(self, entry):
+        ui.AskDialog.done(mock.Mock(app=self.app, entry=entry), "q", "a", "", 1)
+
+    def delete(self):
+        dialog = mock.Mock(app=self.app, view=[])
+        dialog.selected.return_value = storage.load_history()[0]
+        dialog.list.curselection.return_value = (0,)
+        ui.HistoryDialog.delete(dialog)
+
+    def close(self):
+        closed = mock.Mock()
+        ui.App.when_saved(self.app, closed)
+        closed.assert_called_once_with()
+
+    def test_deleted_after_a_later_save_does_not_come_back(self):
+        self.ask(self.entry)
+        self.assertEqual(self.app.unsaved, {})
+        self.delete()
+        self.close()
+        self.assertEqual(storage.load_history(), [])
+
+    def test_deleting_it_is_enough(self):
+        storage.upsert_history(self.entry)
+        self.delete()
+        self.close()
+        self.assertEqual(storage.load_history(), [])
+
+    def test_an_older_summary_of_the_video_does_not_count(self):
+        self.ask({"key": "k", "summary": "old"})
+        self.delete()
+        self.assertEqual(self.app.unsaved, {"k": self.entry})
+        self.close()
+        self.assertEqual([e["summary"] for e in storage.load_history()], ["new"])
 
 
 class TempFoldersTest(unittest.TestCase):
