@@ -182,11 +182,15 @@ def temp_folder(prefix=TEMP_PREFIX):
         _temps.discard(folder)
 
 
+def _is_link(folder):
+    return os.path.islink(folder) or getattr(os.path, "isjunction", os.path.islink)(folder)
+
+
 def clean_old_temps():
     """Delete the temporary folders that Shin left behind if it was ended by force. Only its own ones."""
     for folder in glob.glob(os.path.join(glob.escape(tempfile.gettempdir()), TEMP_PREFIX + "*")):
         try:
-            if folder in _temps or os.path.islink(folder) or getattr(os.path, "isjunction", os.path.islink)(folder):
+            if folder in _temps or _is_link(folder):
                 continue
             if time.time() - os.path.getmtime(os.path.join(folder, TEMP_MARK)) > TEMP_OLD:
                 shutil.rmtree(folder, ignore_errors=True)
@@ -1641,6 +1645,7 @@ def download_update(update, progress, token):
     path = os.path.join(folder, "ShinSetup.exe")
     digest, done = hashlib.sha256(), 0
     try:
+        open(os.path.join(folder, TEMP_MARK), "wb").close()
         req = urllib.request.Request(update["asset_url"], headers={"user-agent": f"{APP_NAME}/{__version__}"})
         with urllib.request.urlopen(req, timeout=60) as r, open(path, "wb") as f:
             total = update.get("size") or int(r.headers.get("content-length") or 0)
@@ -1677,6 +1682,14 @@ def install_update(path):
 
 
 def clean_old_updates():
-    """Delete installers left behind by earlier updates."""
-    for folder in glob.glob(os.path.join(tempfile.gettempdir(), UPDATE_DIR_PREFIX + "*")):
-        shutil.rmtree(folder, ignore_errors=True)
+    """Delete installers left behind by earlier updates. Only Shin's folders: the marked ones, and those
+    of versions up to 1.4.1, which had no mark and hold nothing but ShinSetup.exe."""
+    for folder in glob.glob(os.path.join(glob.escape(tempfile.gettempdir()), UPDATE_DIR_PREFIX + "*")):
+        try:
+            if _is_link(folder):
+                continue
+            names = os.listdir(folder)
+        except OSError:
+            continue
+        if TEMP_MARK in names or names == ["ShinSetup.exe"]:
+            shutil.rmtree(folder, ignore_errors=True)
