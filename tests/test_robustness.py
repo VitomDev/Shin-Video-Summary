@@ -13,7 +13,7 @@ import time
 import unittest
 from unittest import mock
 
-from shin import core, storage
+from shin import core, storage, ui
 
 quiet = lambda *a, **k: None
 
@@ -152,6 +152,34 @@ class FilesTest(TempDataTest):
                 mock.patch.object(storage.os, "replace", calls.replace):
             storage.save_history([])
         self.assertEqual([c[0] for c in calls.mock_calls], ["fsync", "replace"])
+
+    def test_half_an_emoji_does_not_stop_the_save(self):
+        storage.upsert_history({"key": "a", "summary": "x\ud83d", "title": "\ud83d\ude00 ñ \ude00."})
+        self.assertEqual(storage.load_history(), [{"key": "a", "summary": "x\ufffd", "title": "\U0001f600 ñ \ufffd."}])
+        self.assertEqual(os.listdir(self.tmp.name), ["history.json"])
+        self.assertEqual(core.finish_answer("x\ud83d", "end_turn", "AI"), "x\ufffd")
+        with self.assertRaises(TypeError):  # whatever fails, no .tmp is left and the file stays
+            storage.save_history([{"key": object()}])
+        self.assertEqual(os.listdir(self.tmp.name), ["history.json"])
+        self.assertEqual(len(storage.load_history()), 1)
+
+    @unittest.skipUnless(sys.platform == "win32", "the former names were Windows-only")
+    def test_old_data_does_not_replace_a_damaged_file(self):
+        with tempfile.TemporaryDirectory() as appdata, mock.patch.dict(os.environ, APPDATA=appdata):
+            os.mkdir(os.path.join(appdata, "Destil Video"))
+            for name, data in (("history.json", '[{"key": "OLD"}]'), ("config.json", '{"backend": "api"}')):
+                with open(os.path.join(appdata, "Destil Video", name), "w") as f:
+                    f.write(data)
+            self.write("history.json", b"[{")
+            with self.assertLogs("shin"):
+                self.assertEqual(storage.load_history(), [])
+                storage.migrate_legacy()  # the next start
+            self.assertEqual(storage.load_history(), [])
+            self.assertEqual(storage.load_config()["backend"], "api")  # this one was just missing
+            os.rename(os.path.join(self.tmp.name, "history.json.bad"),
+                      os.path.join(self.tmp.name, "history.json.20261222-101010-000001.bad"))
+            storage.migrate_legacy()
+            self.assertEqual(storage.load_history(), [])
 
     def test_delete_keeps_newer_summaries(self):
         storage.save_history([{"key": "a", "n": 1}, {"key": "b"}])
@@ -371,6 +399,45 @@ class PartsTest(unittest.TestCase):
         self.assertEqual(self.summarize([("2", 5), ("3", 5), core.UserError("err_network")], done), (None, 3))
         self.assertEqual(self.summarize([("final", 5)], done), (("final", 20), 1))
 
+    def test_parts_are_not_shared_between_ais(self):
+        info, text = {"title": "T"}, self.text[:core.CHUNK_CHARS + 1]
+        base = dict(self.cfg, base_url="http://127.0.0.1:1/v1", models={"custom": "m"}, keys={})
+        asked = []
+
+        def call(system, content, cfg, token):
+            asked.append(cfg)
+            if len(asked) == 2:
+                raise core.UserError("err_network")
+            return "note", 1
+        for change in ({"model": "opus"}, {"backend": "cli"}, {"backend": "custom"}):
+            done = {}
+            asked.clear()
+            with mock.patch.object(core, "call_ai", side_effect=call):
+                with self.assertRaises(core.UserError):
+                    core.summarize(info, text, base, "normal", core.CancelToken(), quiet, done=done)
+                core.summarize(info, text, dict(base, **change), "normal", core.CancelToken(), quiet, done=done)
+            self.assertEqual(len(asked), 5, change)  # 2 before, then both parts and the summary
+        base["backend"] = "custom"
+        for change in ({}, {"base_url": "http://127.0.0.1:2/v1"}, {"models": {"custom": "n"}}, {"models": {}}):
+            done = {}
+            asked.clear()
+            with mock.patch.object(core, "call_ai", side_effect=call):
+                with self.assertRaises(core.UserError):
+                    core.summarize(info, text, base, "normal", core.CancelToken(), quiet, done=done)
+                core.summarize(info, text, dict(base, **change), "normal", core.CancelToken(), quiet, done=done)
+            self.assertEqual(len(asked), 5 if change else 4, change)
+
+    def test_a_model_chosen_automatically_keeps_its_parts(self):
+        cfg, done = dict(self.cfg, backend="ollama", models={}), {}
+        with mock.patch.object(core, "_auto_models", {}):
+            def call(system, content, cfg, token):
+                core._auto_models["ollama", core.base_url(cfg)] = "found"  # known only after the first request
+                return "note", 1
+            with mock.patch.object(core, "call_ai", side_effect=call) as calls:
+                for _ in range(2):
+                    core._take_notes("s", "c", cfg, core.CancelToken(), done)
+        self.assertEqual(calls.call_count, 1)
+
     def test_a_cut_part_makes_the_summary_incomplete(self):
         (text, _), _ = self.summarize([("1", 5), (core.Partial("2"), 5), ("3", 5), ("final", 5)], {})
         self.assertIsInstance(text, core.Partial)
@@ -446,8 +513,28 @@ if "--hang" in os.environ.get("FAKE", ""):
     time.sleep(60)
 prompt = args[args.index("--system-prompt-file") + 1] if "--system-prompt-file" in args else None
 system = open(prompt, encoding="utf-8", newline="").read() if prompt else None
-print(json.dumps({"type": "result", "stop_reason": os.environ.get("FAKE_STOP", "end_turn"), "usage": {},
-                  "result": json.dumps({"args": args, "system": system, "stdin": sys.stdin.buffer.read().decode("utf-8")})}))
+result = json.dumps({"args": args, "system": system, "stdin": sys.stdin.buffer.read().decode("utf-8")})
+stop = os.environ.get("FAKE_STOP", "end_turn")
+# What Claude Code 2.1.354 does: a refusal and the output limit are API errors, with exit code 1. The text
+# written before is only in stream-json, one message for each time it went on.
+errors = {"refusal": "API Error: Haiku 5.5 can't help with this. Start a new session to continue.",
+          "max_tokens": "API Error: Claude's response exceeded the 128000 output token maximum. To configure this "
+                        "behavior, set the CLAUDE_CODE_MAX_OUTPUT_TOKENS environment variable.",
+          "model_context_window_exceeded": "API Error: The model has reached its context window limit.",
+          "login": "Not logged in · Please run /login"}
+def message(text, model="claude-haiku-5-5"):
+    return {"type": "assistant", "message": {"model": model, "content": [{"type": "text", "text": text}]}}
+if stop in errors:
+    if "stream-json" in args:
+        for text in os.environ.get("FAKE_TEXT", "").split("|"):
+            print(json.dumps(message(text)))
+            print(json.dumps({"type": "user", "message": {"content": [{"type": "text", "text": "Resume directly"}]}}))
+        print(json.dumps(message(errors[stop], "<synthetic>")))
+    print(json.dumps({"type": "result", "subtype": "success", "is_error": True, "result": errors[stop], "usage": {},
+                      "stop_reason": "refusal" if stop == "refusal" else "stop_sequence"}))
+    sys.exit(1)
+print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "stop_reason": stop, "usage": {},
+                  "result": result}))
 '''
 
 
@@ -490,12 +577,23 @@ class ShimTest(unittest.TestCase):
         self.assertEqual((got["system"], got["stdin"]), ("one\ntwo", "in"))
 
     def test_stop_reasons(self):
-        os.environ["FAKE_STOP"] = "max_tokens"
-        self.assertIsInstance(core.call_cli("s", "c", self.shim, "haiku", core.CancelToken())[0], core.Partial)
-        os.environ["FAKE_STOP"] = "refusal"
-        with self.assertRaises(core.UserError) as cm, self.assertLogs("shin"):
-            core.call_cli("s", "c", self.shim, "haiku", core.CancelToken())
-        self.assertEqual(cm.exception.key, "err_ai_refused")
+        images = [{"type": "text", "text": "x"}]
+
+        def fails(stop, content, text=""):
+            os.environ.update(FAKE_STOP=stop, FAKE_TEXT=text)
+            with self.assertRaises(core.UserError) as cm, self.assertLogs("shin"):
+                core.call_cli("s", content, self.shim, "haiku", core.CancelToken())
+            return cm.exception.key
+        for content in ("c", images):
+            self.assertEqual(fails("refusal", content, "half"), "err_ai_refused")
+            self.assertEqual(fails("login", content), "err_cli_login")
+        for stop in ("max_tokens", "model_context_window_exceeded"):
+            self.assertEqual(fails(stop, "c", "lost"), "err_ai_cut")  # plain JSON does not bring the text
+            self.assertEqual(fails(stop, images), "err_ai_cut")
+            os.environ.update(FAKE_STOP=stop, FAKE_TEXT="one t|wo")
+            with self.assertLogs("shin"):
+                text, _ = core.call_cli("s", images, self.shim, "haiku", core.CancelToken())
+            self.assertEqual((text, type(text)), ("one two", core.Partial))
 
     def test_cancel_ends_the_program_behind_the_shim(self):
         pid_file = os.path.join(self.root, "pid")
@@ -534,7 +632,82 @@ class ShimTest(unittest.TestCase):
         self.assertEqual(cmd[-1], "-")
 
 
+    def test_codex_without_an_answer(self):
+        events = '{"type":"thread.started"}\n{"type":"turn.completed","usage":{"output_tokens":5}}\n'
+        for result, key, detail in (((0, events, ""), "err_ai_empty", None),
+                                    ((0, events, "a warning"), "err_ai_empty", None),
+                                    ((3, events, ""), "err_ai", "3"),
+                                    ((3, events + "It broke", ""), "err_ai", "It broke"),
+                                    ((1, events, "401 Unauthorized"), "err_codex_login", None),
+                                    ((1, '{"type":"turn.failed","error":{"message":"No quota"}}', ""), "err_ai", "No quota")):
+            with mock.patch.object(core, "run_child", return_value=result), self.assertLogs("shin"), \
+                    self.assertRaises(core.UserError) as cm:
+                core.call_codex("s", "c", "codex", "", core.CancelToken())
+            self.assertEqual((cm.exception.key, cm.exception.kw.get("detail")), (key, detail))
+
+
+@unittest.skipUnless(sys.platform == "win32", "the single instance is Windows-only")
+class SecondStartTest(unittest.TestCase):
+    def setUp(self):
+        import ctypes
+        self.k32 = ctypes.WinDLL("kernel32")
+        self.k32.CreateMutexW.restype = ctypes.c_void_p
+        self.k32.CloseHandle.argtypes = [ctypes.c_void_p]
+        name = f"VitomDev.ShinTest.{os.getpid()}.{time.time_ns()}"  # not the one of the installed app
+        for patch in (mock.patch.object(ui, "APP_ID", name), mock.patch.object(ui, "_instance_lock", None)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.first = self.k32.CreateMutexW(None, False, "Local\\" + name)
+
+    def tearDown(self):
+        self.k32.CloseHandle(self.first)
+        if ui._instance_lock:
+            self.k32.CloseHandle(ui._instance_lock)
+
+    def test_waits_for_the_one_that_is_closing(self):
+        seen = []
+
+        def hidden():
+            seen.append(1)
+            if len(seen) == 3:  # the first instance ends
+                self.k32.CloseHandle(self.first)
+                self.first = None
+            return False
+        with mock.patch.object(ui, "show_open_window", side_effect=hidden):
+            self.assertFalse(ui.already_running())
+        self.assertEqual(len(seen), 3)
+
+    def test_shows_the_one_that_is_open(self):
+        with mock.patch.object(ui, "show_open_window", return_value=True):
+            self.assertTrue(ui.already_running())
+
+    def test_does_not_wait_for_ever(self):
+        with mock.patch.object(ui, "show_open_window", return_value=False), mock.patch.object(ui, "CLOSING_WAIT", 0.3):
+            self.assertFalse(ui.already_running())
+
+
 class TempFoldersTest(unittest.TestCase):
+    def test_only_updates_of_shin_are_deleted(self):
+        with tempfile.TemporaryDirectory() as base, mock.patch.object(tempfile, "tempdir", base):
+            for folder, names in (("shin_update_new", [core.TEMP_MARK, "ShinSetup.exe"]), ("shin_update_141", ["ShinSetup.exe"]),
+                                  ("shin_update_other", ["ShinSetup.exe", "notes.txt"]), ("shin_update_empty", [])):
+                os.mkdir(os.path.join(base, folder))
+                for name in names:
+                    open(os.path.join(base, folder, name), "wb").close()
+            open(os.path.join(base, "shin_update_file"), "wb").close()
+            core.clean_old_updates()
+            self.assertEqual(sorted(os.listdir(base)), ["shin_update_empty", "shin_update_file", "shin_update_other"])
+
+    def test_the_update_folder_is_marked(self):
+        with tempfile.TemporaryDirectory() as base, mock.patch.object(tempfile, "tempdir", base):
+            answer = mock.MagicMock()
+            answer.__enter__.return_value.read.side_effect = [b"exe", b""]
+            with mock.patch.object(core.urllib.request, "urlopen", return_value=answer):
+                path = core.download_update({"asset_url": "http://127.0.0.1/", "size": 3}, quiet, core.CancelToken())
+            self.assertEqual(sorted(os.listdir(os.path.dirname(path))), [core.TEMP_MARK, "ShinSetup.exe"])
+            core.clean_old_updates()
+            self.assertEqual(os.listdir(base), [])
+
     def test_only_old_folders_of_shin_are_deleted(self):
         with tempfile.TemporaryDirectory() as base, mock.patch.object(tempfile, "tempdir", base):
             def make(name, mark, age):
