@@ -10,5 +10,5 @@ Please do not open a public issue. Report it privately through [GitHub security 
 
 ## Notes
 
-- API keys are stored encrypted for the current user (DPAPI on Windows, Keychain on macOS) and each is only sent to its own provider's address.
+- API keys are stored encrypted for the current user (Windows DPAPI) and each is only sent to its own provider's address.
 - Shin Video Summary runs Claude Code with no tools enabled, so the model cannot run commands or read files on your computer. Codex runs in its read-only sandbox, in an empty temporary folder that is deleted afterwards, without your Codex configuration.

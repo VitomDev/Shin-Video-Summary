@@ -11,7 +11,6 @@ import sys
 from . import APP_NAME
 
 IS_WIN = sys.platform == "win32"
-IS_MAC = sys.platform == "darwin"
 HISTORY_MAX = 500
 log = logging.getLogger("shin")
 
@@ -19,8 +18,6 @@ log = logging.getLogger("shin")
 def data_dir():
     if IS_WIN:
         base = os.environ.get("APPDATA") or os.path.expanduser("~")
-    elif IS_MAC:
-        base = os.path.expanduser("~/Library/Application Support")
     else:
         base = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
     path = os.path.join(base, APP_NAME)
@@ -32,8 +29,6 @@ def cache_dir():
     """Downloaded things that can be fetched again (the up-to-date yt-dlp): %LOCALAPPDATA% on Windows."""
     if IS_WIN:
         base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
-    elif IS_MAC:
-        base = os.path.expanduser("~/Library/Caches")
     else:
         base = os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache")
     path = os.path.join(base, APP_NAME)
@@ -70,7 +65,7 @@ def migrate_legacy():
 
 
 # ---------- secrets ----------
-# Windows: DPAPI (bound to the current Windows user). macOS: the login Keychain.
+# Windows: DPAPI (bound to the current Windows user).
 # Elsewhere: stored as-is, and the UI says so.
 
 def _dpapi(data, encrypt):
@@ -91,7 +86,7 @@ def _dpapi(data, encrypt):
 
 
 def secrets_are_encrypted():
-    return IS_WIN or IS_MAC
+    return IS_WIN
 
 
 def store_secret(value, name="api_key"):
@@ -99,10 +94,6 @@ def store_secret(value, name="api_key"):
         return ""
     if IS_WIN:
         return "dpapi:" + base64.b64encode(_dpapi(value.encode(), True)).decode()
-    if IS_MAC:
-        import keyring
-        keyring.set_password(APP_NAME, name, value)
-        return "keychain:"
     return "plain:" + value
 
 
@@ -112,9 +103,6 @@ def read_secret(stored, name="api_key"):
             return ""
         if stored.startswith("dpapi:"):
             return _dpapi(base64.b64decode(stored[6:]), False).decode()
-        if stored.startswith("keychain:"):
-            import keyring
-            return keyring.get_password(APP_NAME, name) or ""
         if stored.startswith("plain:"):
             return stored[6:]
         return _dpapi(base64.b64decode(stored), False).decode()  # format used up to 1.2.0

@@ -117,7 +117,7 @@ python -m venv .venv
 .\build.ps1 -Python .venv\Scripts\python.exe
 ```
 
-It installs the dependencies, runs the tests in `tests/`, regenerates `THIRD_PARTY_NOTICES.md`, builds the app with PyInstaller and writes the installer to `dist/`. On macOS, `./build_mac.sh .venv/bin/python` builds a `.dmg` (not tested on a Mac yet).
+It installs the dependencies, runs the tests in `tests/`, regenerates `THIRD_PARTY_NOTICES.md`, builds the app with PyInstaller and writes the installer to `dist/`.
 
 Run from source: `pip install -r requirements.txt`, then `python shin.pyw`. Run the tests: `python -m unittest discover -s tests -t .`
 

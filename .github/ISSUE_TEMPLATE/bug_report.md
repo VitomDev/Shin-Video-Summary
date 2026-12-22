@@ -11,7 +11,7 @@ labels: bug
 
 **Version and system**
 - Shin Video Summary version (About):
-- Windows / macOS version:
+- Windows version:
 - Connection: Claude Code or API key
 
 **Log**

@@ -16,14 +16,14 @@ What the provider does with the data depends on how you connect: the terms of yo
 
 ## What is stored on your computer
 
-In the data folder (`%APPDATA%\Shin Video Summary` on Windows, `~/Library/Application Support/Shin Video Summary` on macOS):
+In the data folder (`%APPDATA%\Shin Video Summary`):
 
-- `config.json`: your settings. API keys are encrypted with DPAPI on Windows and kept in the Keychain on macOS.
+- `config.json`: your settings. API keys are encrypted with Windows DPAPI.
 - `history.json`: your summaries, their transcripts and your questions (last 500). Delete entries in the History window, or delete the file.
 - `app.log`: an error log, up to about 3 MB, for troubleshooting. It never contains your API key.
 
 In Visual mode the video is downloaded to a temporary folder and deleted as soon as its frames are taken; the frames are not stored.
 
-The up-to-date copy of yt-dlp is kept in `%LOCALAPPDATA%\Shin Video Summary` (`~/Library/Caches/Shin Video Summary` on macOS).
+The up-to-date copy of yt-dlp is kept in `%LOCALAPPDATA%\Shin Video Summary`.
 
-Uninstalling the app on Windows deletes both folders, with your settings and history.
+Uninstalling the app deletes both folders, with your settings and history.

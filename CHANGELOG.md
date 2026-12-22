@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Removed
+- macOS support and its build script: like the other Vitool Box apps, Shin Video Summary is only for Windows.
+- The GitHub Actions release workflow: the installer is built with `build.ps1`.
+
 ## 1.4.1 — 2026-12-22
 
 ### Fixed

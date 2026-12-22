@@ -14,13 +14,11 @@ from . import APP_NAME, AUTHOR, GITHUB_REPO, __version__, core, storage
 from .i18n import t, set_language
 
 log = logging.getLogger("shin")
-IS_WIN, IS_MAC = sys.platform == "win32", sys.platform == "darwin"
+IS_WIN = sys.platform == "win32"
 BASE_DIR = getattr(sys, "_MEIPASS", os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-MOD = "Command" if IS_MAC else "Control"
-MOD_LABEL = "⌘" if IS_MAC else "Ctrl+"
 
 def system_uses_light_theme():
-    """Whether apps should be light, as set in Windows (Personalization > Colors) or macOS.
+    """Whether apps should be light, as set in Windows (Personalization > Colors).
     SHIN_THEME=light|dark overrides it."""
     forced = os.environ.get("SHIN_THEME", "").lower()
     if forced in ("light", "dark"):
@@ -31,9 +29,6 @@ def system_uses_light_theme():
             with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
                                 r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize") as key:
                 return winreg.QueryValueEx(key, "AppsUseLightTheme")[0] == 1
-        if IS_MAC:
-            out = subprocess.run(["defaults", "read", "-g", "AppleInterfaceStyle"], capture_output=True, text=True)
-            return "dark" not in out.stdout.lower()
     except (OSError, ImportError):
         pass
     return False
@@ -51,7 +46,7 @@ else:
     DISABLED_FG, FIELD_DISABLED, PLACEHOLDER = "#5c5c64", "#1c1c21", "#6b6b74"
     ERROR, SUCCESS, SCROLL, SCROLL_ACTIVE = "#e07a6a", "#7bc47f", "#33333b", "#44444d"
 APP_ID = "VitomDev.ShinVideoSummary"  # Windows groups the taskbar button (and its icon) by this id
-FAMILY = "Segoe UI" if IS_WIN else ("Helvetica Neue" if IS_MAC else "DejaVu Sans")
+FAMILY = "Segoe UI" if IS_WIN else "DejaVu Sans"
 FONT, SMALL = (FAMILY, 11), (FAMILY, 9)
 BOLD = (FAMILY + " Semibold", 10) if IS_WIN else (FAMILY, 10, "bold")
 HEAD = (FAMILY + " Semibold", 12) if IS_WIN else (FAMILY, 12, "bold")
@@ -67,9 +62,9 @@ CREDITS = [
     ("ONNX Runtime", "MIT", "https://github.com/microsoft/onnxruntime"),
     ("Python / Tkinter", "PSF", "https://www.python.org"),
 ]
-SHORTCUTS = [("Enter", "sc_run"), ("Esc", "sc_cancel"), (MOD_LABEL + "L", "sc_link"),
-             (MOD_LABEL + "S", "sc_export"), (MOD_LABEL + "P", "sc_ask"), (MOD_LABEL + "H", "sc_history"),
-             (MOD_LABEL + ",", "sc_settings"), ("F1", "sc_about")]
+SHORTCUTS = [("Enter", "sc_run"), ("Esc", "sc_cancel"), ("Ctrl+L", "sc_link"),
+             ("Ctrl+S", "sc_export"), ("Ctrl+P", "sc_ask"), ("Ctrl+H", "sc_history"),
+             ("Ctrl+,", "sc_settings"), ("F1", "sc_about")]
 
 
 def asset(name):
@@ -84,7 +79,7 @@ def open_path(path):
     if IS_WIN:
         os.startfile(path)
     else:
-        subprocess.Popen(["open" if IS_MAC else "xdg-open", path])
+        subprocess.Popen(["xdg-open", path])
 
 
 def short_path(path):
@@ -141,7 +136,7 @@ def smooth_scroll(text, step=100):
         if e.num in (4, 5):  # X11
             notches = -1 if e.num == 4 else 1
         else:
-            notches = -e.delta / (1 if IS_MAC else 120)
+            notches = -e.delta / 120
         if (notches > 0) != (state["left"] > 0):
             state["left"] = 0.0  # changed direction: drop what was left
         state["left"] += notches * step
@@ -1028,8 +1023,8 @@ class App(tk.Tk):
         self.out.tag_configure("empty_big", foreground=FG, font=BIG, justify="center", spacing1=90)
         self.show_empty()
 
-        for seq, fn in ((f"<{MOD}-l>", self.focus_url), (f"<{MOD}-s>", self.export), (f"<{MOD}-p>", self.ask),
-                        (f"<{MOD}-h>", self.history), (f"<{MOD}-comma>", self.settings), ("<F1>", self.about),
+        for seq, fn in (("<Control-l>", self.focus_url), ("<Control-s>", self.export), ("<Control-p>", self.ask),
+                        ("<Control-h>", self.history), ("<Control-comma>", self.settings), ("<F1>", self.about),
                         ("<Escape>", self.cancel)):
             self.bind(seq, lambda e, f=fn: (f(), "break")[1])
 
@@ -1159,7 +1154,7 @@ class App(tk.Tk):
         if getattr(self, "updating", False):
             return
         if not (core.can_self_update() and update.get("asset_url")):
-            webbrowser.open(update["page"])  # running from source, on macOS, or no installer attached
+            webbrowser.open(update["page"])  # running from source, or no installer attached
             return
         mb = f"{update['size'] / 1_000_000:.0f}" if update.get("size") else "?"
         ChoiceDialog(self, t("update_title", v=update["version"]), t("update_text", v=update["version"], mb=mb),

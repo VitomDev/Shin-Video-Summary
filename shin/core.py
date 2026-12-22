@@ -21,7 +21,6 @@ from . import APP_NAME, GITHUB_REPO, __version__
 
 log = logging.getLogger("shin")
 IS_WIN = sys.platform == "win32"
-IS_MAC = sys.platform == "darwin"
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 MODELS = {  # key -> (Claude Code alias, API model id)
@@ -736,7 +735,7 @@ def claude_candidates():
         bundled.sort(key=os.path.getmtime, reverse=True)
         return fixed + bundled
     return [os.path.join(home, ".local", "bin", "claude"), os.path.join(home, ".claude", "local", "claude"),
-            "/opt/homebrew/bin/claude", "/usr/local/bin/claude", os.path.join(home, ".npm-global", "bin", "claude")]
+            "/usr/local/bin/claude", os.path.join(home, ".npm-global", "bin", "claude")]
 
 
 def find_claude(custom=""):
@@ -1118,8 +1117,8 @@ def codex_candidates():
         roaming = os.environ.get("APPDATA", "")
         return [os.path.join(home, ".local", "bin", "codex.exe"), os.path.join(roaming, "npm", "codex.cmd"),
                 os.path.join(home, ".local", "bin", "codex.cmd")]
-    return [os.path.join(home, ".local", "bin", "codex"), "/opt/homebrew/bin/codex", "/usr/local/bin/codex",
-            os.path.join(home, ".npm-global", "bin", "codex"), "/Applications/Codex.app/Contents/Resources/codex"]
+    return [os.path.join(home, ".local", "bin", "codex"), "/usr/local/bin/codex",
+            os.path.join(home, ".npm-global", "bin", "codex")]
 
 
 def store_codex():
@@ -1353,7 +1352,7 @@ UPDATE_DIR_PREFIX = "shin_update_"
 
 
 def can_self_update():
-    """Only the installed Windows app updates itself; from source or on macOS it opens the release page."""
+    """Only the installed Windows app updates itself; from source it opens the release page."""
     return IS_WIN and bool(getattr(sys, "frozen", False))
 
 
