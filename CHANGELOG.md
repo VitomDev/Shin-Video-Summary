@@ -6,6 +6,23 @@
 - macOS support and its build script: like the other Vitool Box apps, Shin Video Summary is only for Windows.
 - The GitHub Actions release workflow: the installer is built with `build.ps1`.
 
+### Fixed
+- **Ask** works again on summaries without a stored transcript, and answers from the summary when the video has no transcript, without running Whisper.
+- A finished summary is shown before it is saved. If the history file is locked, the app tries again for a few seconds and tells you if it could not save it.
+- Settings and history are no longer replaced when their file is only locked for a moment. A damaged file is set aside as `.bad`, and files with a UTF-8 BOM are read.
+- Deleting a summary in History no longer loses the ones finished while the window was open.
+- An answer cut at the AI's limit is marked as incomplete, and an empty or refused answer is an error. Anthropic API calls allow up to 16,000 output tokens (8,000 before), because Claude's thinking counts too.
+- Busy servers and dropped connections are tried again a few times. After an error, summarizing the same video again reuses the transcript, the frames and the parts already done.
+- With Claude Code installed through npm (`claude.cmd`), the instructions reach Claude whole.
+- Automatic captions in the video's language are preferred to human ones in another. If the captions cannot be downloaded, Whisper is used when it is on.
+- API keys are cleaned of spaces and line breaks, and never written to an error message or the log.
+- Closing the app stops the work in progress and deletes its temporary files.
+- Settings and Summarize no longer freeze while the Claude or ChatGPT account is checked. Exporting to a file that cannot be written shows an error.
+
+### Changed
+- Codex runs with its shell tool and web search turned off.
+- Silent installs from Vitool Box open the app again only if it was open. **Update now** always does.
+
 ## 1.4.1 — 2026-12-22
 
 ### Fixed
