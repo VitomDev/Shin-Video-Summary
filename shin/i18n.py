@@ -84,6 +84,10 @@ STRINGS = {
         "incomplete_answer": "(Respuesta incompleta: la IA llegó a su límite antes de terminar.)",
         "save_retrying": "No se ha podido guardar en el historial. Reintentando…",
         "save_failed": "Este resumen no se ha guardado en el historial. Cópialo o expórtalo para no perderlo.",
+        "unsaved_title": "Hay un resumen sin guardar",
+        "unsaved_text": "No se ha podido guardar en el historial y se perderá si cierras:\n\n{titles}\n\nPuede que otro "
+                        "programa tenga abierto el archivo. También puedes cancelar y copiarlo o exportarlo.",
+        "unsaved_retry": "Guardar y cerrar", "unsaved_close": "Cerrar sin guardar",
         "answer_not_saved": "La respuesta no se ha guardado en el historial.",
         "history_unreadable": "No se puede leer el historial ahora mismo: puede que otro programa lo tenga abierto. "
                               "No se ha borrado nada.",
@@ -289,6 +293,10 @@ STRINGS = {
         "incomplete_answer": "(Incomplete answer: the AI reached its limit before finishing.)",
         "save_retrying": "Could not save to the history. Trying again…",
         "save_failed": "This summary is not saved in the history. Copy or export it so you do not lose it.",
+        "unsaved_title": "A summary is not saved",
+        "unsaved_text": "It could not be saved to the history and will be lost if you close:\n\n{titles}\n\nAnother "
+                        "program may have the file open. You can also cancel and copy or export it.",
+        "unsaved_retry": "Save and close", "unsaved_close": "Close without saving",
         "answer_not_saved": "The answer is not saved in the history.",
         "history_unreadable": "The history cannot be read right now: another program may have it open. Nothing was "
                               "deleted.",

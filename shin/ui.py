@@ -1002,6 +1002,7 @@ class App(tk.Tk):
         self.current = None  # history entry on screen
         self.shown_key = None  # pressing Resumir again on a video from history redoes it
         self.job = None  # what the last unfinished summary already got (see work)
+        self.unsaved = {}  # video key -> summary that is not in the history file yet
         self.protocol("WM_DELETE_WINDOW", self.quit_app)
 
         pad = 24
@@ -1143,10 +1144,34 @@ class App(tk.Tk):
         if msg:
             self.set_status(msg)
 
-    def quit_app(self):
-        """Stop the work in progress and let it end its programs and delete its files, then close."""
-        if getattr(self, "closing", False):
+    def when_saved(self, action):
+        """Run action once no summary is waiting to be saved. If one cannot be saved, the user decides."""
+        for entry in list(self.unsaved.values()):
+            try:
+                storage.upsert_history(entry)
+            except OSError:
+                break
+            self.saved(entry)
+        if not self.unsaved:
+            action()
             return
+        if self.state() == "iconic":  # the question would stay hidden with the window
+            self.deiconify()
+        if getattr(self, "unsaved_dialog", None) and self.unsaved_dialog.winfo_exists():
+            self.unsaved_dialog.destroy()
+        titles = "\n".join("· " + (e.get("title") or e["url"]) for e in list(self.unsaved.values())[:5])
+        self.unsaved_dialog = ChoiceDialog(
+            self, t("unsaved_title"), t("unsaved_text", titles=titles),
+            [(t("unsaved_retry"), lambda: self.when_saved(action)),
+             (t("unsaved_close"), lambda: (self.unsaved.clear(), action()))])
+
+    def quit_app(self):
+        """Close, unless a summary would be lost and the user prefers to stay."""
+        if not getattr(self, "closing", False):
+            self.when_saved(self.close_now)
+
+    def close_now(self):
+        """Stop the work in progress and let it end its programs and delete its files, then close."""
         self.closing = True
         self.withdraw()
         core.cancel_all()
@@ -1295,6 +1320,13 @@ class App(tk.Tk):
         self.update_link.pack(side="left", padx=(10, 0))
 
     def finish_update(self, path):
+        if self.unsaved:  # settle it before the installer starts and waits for the app to close
+            self.update_failed(t("unsaved_title"))
+        self.when_saved(lambda: self.start_installer(path))
+
+    def start_installer(self, path):
+        self.updating = True
+        self.update_link.pack_forget()
         self.status.config(text=t("update_installing"))
         try:
             core.install_update(path)
@@ -1532,6 +1564,7 @@ class App(tk.Tk):
         if entry:
             self.job = None
             self.show_entry(entry, msg)  # on screen first: whatever happens when saving, it is not lost
+            self.unsaved[entry["key"]] = entry
             self.save_entry(entry, msg)
         else:
             self.current = None
@@ -1545,8 +1578,11 @@ class App(tk.Tk):
 
     def save_entry(self, entry, msg, tries=SAVE_TRIES):
         """Save a summary to the history, trying again for a few seconds if the file is locked."""
+        if self.unsaved.get(entry["key"]) is not entry:  # saved meanwhile, or there is a newer one
+            return
         try:
             storage.upsert_history(entry)
+            self.saved(entry)
             text = msg if tries < self.SAVE_TRIES else None
         except OSError:
             text = t("save_retrying") if tries > 1 else t("save_failed")
@@ -1554,6 +1590,9 @@ class App(tk.Tk):
                 self.after(self.SAVE_PAUSE, self.save_entry, entry, msg, tries - 1)
         if text and self.current is entry:
             self.status.config(text=text)
+
+    def saved(self, entry):
+        self.unsaved.pop(entry["key"], None)
 
 
 _instance_lock = None  # keeps the single-instance mutex alive while the app runs
