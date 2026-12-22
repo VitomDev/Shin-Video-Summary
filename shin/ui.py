@@ -170,10 +170,35 @@ def nav_link(parent, text, command):
     return lbl
 
 
+_win_icons = {}
+
+
+def _sharp_icons(win):
+    """Tk gives Windows the icon's 24 px frame as the small icon (at 150 % scaling), and the Windows 11
+    taskbar draws that one at 36 px: blurry. Hand Windows bigger frames so it only ever scales down."""
+    import ctypes
+    user32 = ctypes.windll.user32
+    user32.LoadImageW.restype = ctypes.c_void_p
+    user32.SendMessageW.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_void_p, ctypes.c_void_p]
+    user32.SetClassLongPtrW.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p]
+    hwnd = int(win.wm_frame(), 16)
+    for kind, size in ((1, 256), (0, 2 * user32.GetSystemMetrics(11))):  # ICON_BIG; ICON_SMALL at 2x SM_CXICON
+        if size not in _win_icons:  # loaded once and kept: every window shares them
+            _win_icons[size] = user32.LoadImageW(None, asset("icon.ico"), 1, size, size, 0x10)
+        if _win_icons[size]:
+            user32.SendMessageW(hwnd, 0x80, kind, _win_icons[size])  # WM_SETICON
+            user32.SetClassLongPtrW(hwnd, -14 if kind else -34, _win_icons[size])  # GCLP_HICON / GCLP_HICONSM
+
+
 def set_icon(win):
     try:
         if IS_WIN:
             win.iconbitmap(default=asset("icon.ico"))  # also the default of every later window
+            try:
+                win.update_idletasks()
+                _sharp_icons(win)
+            except (OSError, ValueError, tk.TclError):
+                log.exception("Could not set the high-resolution icons")
         else:
             win._icon = tk.PhotoImage(file=asset("icon.png"))
             win.iconphoto(True, win._icon)

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- Sharp icon on the taskbar and title bar: each small size is drawn on its own, snapped to whole pixels, and the window hands Windows large icons instead of the 24 px one.
+
 ## 1.4.0 — 2026-12-22
 
 Destil Video is now **Shin Video Summary** (*shin*, 芯: the core, what matters) and joins Vitool Box. Settings and history are copied over on first launch; uninstall Destil Video afterwards.
