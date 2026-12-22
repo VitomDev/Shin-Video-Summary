@@ -1405,7 +1405,10 @@ class App(tk.Tk):
         # What an earlier attempt already got (transcript, frames, finished parts) is used again, so that
         # trying again after an error does not repeat Whisper or pay twice.
         if not self.job or self.job["key"] != key:
-            self.job = {"key": key, "pre": {}, "frames": None, "parts": {}}
+            self.job = {"key": key, "pre": {}, "whisper": self.cfg["use_whisper"], "frames": None, "parts": {}}
+        if self.cfg["use_whisper"] and not self.job["whisper"]:  # turned on since: it may hear what was missing
+            self.job["pre"] = {m: p for m, p in self.job["pre"].items() if len(p[1]) >= 200}
+        self.job["whisper"] = self.cfg["use_whisper"]
         if pre:
             self.job["pre"][mode] = pre
         self.token = core.CancelToken()
