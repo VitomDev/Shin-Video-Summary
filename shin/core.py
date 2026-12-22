@@ -3,7 +3,9 @@
 Status updates are reported as (key, kwargs) pairs; the UI translates them.
 User-facing failures raise UserError with an i18n key.
 """
+import contextlib
 import glob
+import http.client
 import json
 import logging
 import os
@@ -16,8 +18,9 @@ import threading
 import time
 import urllib.error
 import urllib.request
+import weakref
 
-from . import APP_NAME, GITHUB_REPO, __version__
+from . import APP_NAME, GITHUB_REPO, __version__, storage
 
 log = logging.getLogger("shin")
 IS_WIN = sys.platform == "win32"
@@ -124,7 +127,6 @@ YTDLP_CHECK_EVERY = 24 * 3600
 
 
 def ytdlp_dir():
-    from . import storage
     path = os.path.join(storage.cache_dir(), "yt-dlp")
     os.makedirs(path, exist_ok=True)
     return path
@@ -318,13 +320,18 @@ def download_media(link, folder, name, formats, token, on_progress=None):
 # ---------- transcript ----------
 
 def pick_track(info):
-    """Prefer human captions, then auto captions, in the video's own language."""
-    lang = (info.get("language") or "").split("-")[0]
-    for pool in (info.get("subtitles") or {}, info.get("automatic_captions") or {}):
-        keys = [k for k in pool if k != "live_chat"]
-        orig = [k for k in keys if k.endswith("-orig")]
-        same = [k for k in keys if lang and k.split("-")[0] == lang]
-        for k in orig + same + keys[:1]:
+    """The video's own language comes first: human captions, then automatic ones. Only without either,
+    captions in another language, which are translations."""
+    human = {k: v for k, v in (info.get("subtitles") or {}).items() if k != "live_chat"}
+    auto = info.get("automatic_captions") or {}
+    orig = [k for k in auto if k.endswith("-orig")]
+    lang = (info.get("language") or (orig[0] if orig else "")).split("-")[0]
+
+    def same(pool):
+        return [k for k in pool if lang and k.split("-")[0] == lang]
+
+    for pool, keys in ((human, same(human)), (auto, orig + same(auto)), (human, list(human)), (auto, list(auto)[:1])):
+        for k in keys:
             fmt = next((f for f in pool[k] if f.get("ext") == "json3"), None)
             if fmt:
                 return fmt["url"]
@@ -378,7 +385,7 @@ def get_transcript(link, status, token, use_whisper=True, need_speech=True):
     """Return (info, text, segments). segments are [(start seconds, text)], possibly empty.
     With need_speech=False (visual mode) a video without captions or Whisper gives empty text."""
     from yt_dlp import YoutubeDL
-    from yt_dlp.utils import DownloadError
+    from yt_dlp.utils import DownloadError, YoutubeDLError
 
     if is_playlist_only(link):
         raise UserError("err_playlist")
@@ -395,11 +402,19 @@ def get_transcript(link, status, token, use_whisper=True, need_speech=True):
             if info.get("is_live") or info.get("live_status") == "is_live":
                 raise UserError("err_live")
             track = pick_track(info)
-            data = json.loads(ydl.urlopen(track).read().decode("utf-8")) if track else {}
-            text, segments = json3_text(data), json3_segments(data)
+            text, segments, failed = "", [], False
+            try:
+                if track:
+                    data = json.loads(ydl.urlopen(track).read().decode("utf-8"))
+                    text, segments = json3_text(data), json3_segments(data)
+            except (YoutubeDLError, OSError, http.client.HTTPException, ValueError, AttributeError, TypeError) as e:
+                log.warning("Could not download the captions: %s", e)  # often HTTP 429, or a page instead of JSON
+                text, segments, failed = "", [], True
     except DownloadError as e:
         raise friendly_error(e)
     token.check()
+    if failed and not use_whisper:
+        raise UserError("err_captions")
     if len(text) < 200:
         if use_whisper:
             text, segments = whisper_text(link, status, token)
