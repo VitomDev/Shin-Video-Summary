@@ -1598,23 +1598,44 @@ class App(tk.Tk):
 _instance_lock = None  # keeps the single-instance mutex alive while the app runs
 
 
+CLOSING_WAIT = 15  # seconds; closing takes 5 at most, plus ending the programs in use
+
+
+def show_open_window():
+    """Bring the window of the app that is already open to the front. False if it has none to show: it is
+    closing (its window is hidden; a minimized one is not) or still starting."""
+    import ctypes
+    u32 = ctypes.windll.user32
+    hwnd = u32.FindWindowW("TkTopLevel", APP_NAME)  # an Explorer window may have the same title
+    if not hwnd or not u32.IsWindowVisible(hwnd):
+        return False
+    u32.ShowWindow(hwnd, 9)  # SW_RESTORE
+    u32.SetForegroundWindow(hwnd)
+    return True
+
+
 def already_running():
-    """On Windows, True if Shin Video Summary is already open; that window is brought to the front."""
+    """On Windows, True if Shin Video Summary is already open; that window is brought to the front. If the
+    other one is closing, wait for it to end and start normally."""
     global _instance_lock
     if not IS_WIN:
         return False
     try:
         import ctypes
-        k32, u32 = ctypes.windll.kernel32, ctypes.windll.user32
+        k32 = ctypes.windll.kernel32
         k32.CreateMutexW.restype = ctypes.c_void_p
-        _instance_lock = k32.CreateMutexW(None, False, "Local\\" + APP_ID)
-        if k32.GetLastError() != 183:  # ERROR_ALREADY_EXISTS
-            return False
-        hwnd = u32.FindWindowW(None, APP_NAME)
-        if hwnd:
-            u32.ShowWindow(hwnd, 9)  # SW_RESTORE
-            u32.SetForegroundWindow(hwnd)
-        return True
+        k32.CloseHandle.argtypes = [ctypes.c_void_p]
+        deadline = time.monotonic() + CLOSING_WAIT
+        while True:
+            _instance_lock = k32.CreateMutexW(None, False, "Local\\" + APP_ID)
+            if k32.GetLastError() != 183:  # ERROR_ALREADY_EXISTS
+                return False
+            if show_open_window():
+                return True
+            if time.monotonic() > deadline:  # it hangs with no window: do not leave the user without the app
+                return False
+            k32.CloseHandle(_instance_lock)  # an open handle would keep the mutex alive
+            time.sleep(0.1)
     except (AttributeError, OSError):
         return False
 
