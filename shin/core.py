@@ -1491,10 +1491,11 @@ def test_connection(cfg, token):
 
 def _take_notes(system, content, cfg, token, done):
     """Notes of one part of a long video. `done` keeps the finished ones, so that trying again after a
-    failure does not pay for them twice."""
+    failure does not pay for them twice. Each AI and model has its own: they are not mixed in a summary."""
     import hashlib
 
-    key = hashlib.sha256(json.dumps([system, content]).encode("utf-8")).hexdigest()
+    key = [cfg.get("backend", "cli"), base_url(cfg), ai_model(cfg), system, content]
+    key = hashlib.sha256(json.dumps(key).encode("utf-8")).hexdigest()
     if key not in done:
         note, used = call_ai(system, content, cfg, token)
         if isinstance(note, Partial):
