@@ -55,10 +55,38 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; AppUserModelID: "
 
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
-; Silent installs and upgrades (Vitool Box, or the app's own Update now) start the app again.
-Filename: "{app}\{#AppExe}"; Flags: nowait; Check: WizardSilent
+; Silent installs bring the app back only if it was open (Vitool Box), or always for the app's own Update now,
+; which closes itself before the installer can see it.
+Filename: "{app}\{#AppExe}"; Flags: nowait; Check: ShouldReopen
 
 [UninstallDelete]
 ; Settings, history and log; the yt-dlp kept up to date by the app.
 Type: filesandordirs; Name: "{userappdata}\{#AppName}"
 Type: filesandordirs; Name: "{localappdata}\{#AppName}"
+
+[Code]
+var
+  ShinWasRunning: Boolean;
+
+// Looked up before CloseApplications closes it. The app holds this mutex while it is open.
+function InitializeSetup: Boolean;
+begin
+  ShinWasRunning := CheckForMutexes('Local\VitomDev.ShinVideoSummary');
+  Result := True;
+end;
+
+// Update now runs the installer with /SILENT (UPDATE_ARGS in shin/core.py); Vitool Box uses /VERYSILENT.
+function IsSelfUpdate: Boolean;
+var
+  I: Integer;
+begin
+  Result := False;
+  for I := 1 to ParamCount do
+    if CompareText(ParamStr(I), '/SILENT') = 0 then
+      Result := True;
+end;
+
+function ShouldReopen: Boolean;
+begin
+  Result := WizardSilent and (ShinWasRunning or IsSelfUpdate);
+end;

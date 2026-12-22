@@ -1570,7 +1570,7 @@ def ask(entry, question, cfg, token):
 # ---------- updates ----------
 
 INSTALLER_ASSET = re.compile(r"^ShinSetup\.exe$")
-# A silent install starts the app again when it finishes (see installer.iss).
+# installer.iss tells the app's own update by /SILENT, and starts the app again when it finishes.
 UPDATE_ARGS = ["/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS"]
 UPDATE_DIR_PREFIX = "shin_update_"
 
