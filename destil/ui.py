@@ -906,15 +906,60 @@ class App(tk.Tk):
         self.set_status(t("exported", name=os.path.basename(path)))
 
     def look_for_update(self):
+        core.clean_old_updates()
         found = core.check_update()
         if found:
-            version, url = found
-            self.after(0, lambda: self.show_update(version, url))
+            self.after(0, lambda: self.show_update(found))
 
-    def show_update(self, version, url):
-        self.update_link.config(text=t("update_available", v=version))
-        self.update_link.bind("<Button-1>", lambda e: webbrowser.open(url))
+    def show_update(self, update):
+        self.update_link.config(text=t("update_available", v=update["version"]))
+        self.update_link.bind("<Button-1>", lambda e: self.offer_update(update))
         self.update_link.pack(side="left", padx=(10, 0))
+
+    def offer_update(self, update):
+        if getattr(self, "updating", False):
+            return
+        if not (core.can_self_update() and update.get("asset_url")):
+            webbrowser.open(update["page"])  # running from source, on macOS, or no installer attached
+            return
+        mb = f"{update['size'] / 1_000_000:.0f}" if update.get("size") else "?"
+        ChoiceDialog(self, t("update_title", v=update["version"]), t("update_text", v=update["version"], mb=mb),
+                     [(t("update_now"), lambda: self.start_update(update)),
+                      (t("update_notes"), lambda: webbrowser.open(update["page"]))])
+
+    def start_update(self, update):
+        if self.token:
+            self.set_status(t("update_busy"))
+            return
+        self.updating = True
+        self.update_link.pack_forget()
+        self.set_status(t("update_downloading", pct=0))
+
+        def work():
+            try:
+                path = core.download_update(update, lambda pct: self.status_cb("update_downloading", pct=pct),
+                                            core.CancelToken())
+            except Exception as e:
+                self.after(0, self.update_failed, error_text(e))
+                return
+            self.after(0, self.finish_update, path)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def update_failed(self, msg):
+        self.updating = False
+        self.status.config(text=msg)
+        self.update_link.pack(side="left", padx=(10, 0))
+
+    def finish_update(self, path):
+        self.status.config(text=t("update_installing"))
+        try:
+            core.install_update(path)
+        except OSError as e:
+            log.exception("Could not start the installer")
+            self.update_failed(t("err_update_start", detail=str(e)[:200]))
+            return
+        self.after(400, self.destroy)  # the installer waits for the app to close, then reopens it
 
     # ----- summarizing -----
 

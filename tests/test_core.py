@@ -305,5 +305,60 @@ class CliAuthTest(unittest.TestCase):
         self.assertEqual(login.url, "https://claude.ai/oauth/authorize?x=1&y=2")
 
 
+class UpdateTest(unittest.TestCase):
+    PAYLOAD = b"fake installer " * 1000
+
+    def release(self, tag="v99.0.0", assets=None):
+        return {"tag_name": tag, "html_url": "https://github.com/x/y/releases/tag/" + tag,
+                "assets": assets if assets is not None else [
+                    {"name": "notes.txt", "browser_download_url": "https://x/notes.txt"},
+                    {"name": "DestilVideo-Setup-99.0.0.exe", "browser_download_url": "https://x/setup.exe",
+                     "size": len(self.PAYLOAD),
+                     "digest": "sha256:" + __import__("hashlib").sha256(self.PAYLOAD).hexdigest()}]}
+
+    def test_parse_release_picks_installer(self):
+        up = core.parse_release(self.release())
+        self.assertEqual(up["version"], "99.0.0")
+        self.assertEqual(up["asset_url"], "https://x/setup.exe")
+        self.assertEqual(len(up["sha256"]), 64)
+
+    def test_parse_release_ignores_older_and_missing_installer(self):
+        self.assertIsNone(core.parse_release(self.release(tag="v0.0.1")))
+        self.assertIsNone(core.parse_release(self.release(assets=[]))["asset_url"])
+
+    def fake_urlopen(self, data):
+        resp = mock.MagicMock()
+        resp.__enter__.return_value = resp
+        chunks = [data[i:i + 4096] for i in range(0, len(data), 4096)] + [b""]
+        resp.read.side_effect = lambda n=-1: chunks.pop(0)
+        resp.headers = {}
+        return mock.patch.object(core.urllib.request, "urlopen", return_value=resp)
+
+    def test_download_checks_hash(self):
+        up = core.parse_release(self.release())
+        seen = []
+        with self.fake_urlopen(self.PAYLOAD):
+            path = core.download_update(up, seen.append, core.CancelToken())
+        try:
+            with open(path, "rb") as f:
+                self.assertEqual(f.read(), self.PAYLOAD)
+            self.assertTrue(seen)
+        finally:
+            __import__("shutil").rmtree(__import__("os").path.dirname(path), ignore_errors=True)
+
+    def test_download_rejects_tampered_file(self):
+        up = core.parse_release(self.release())
+        tampered = b"X" + self.PAYLOAD[1:]
+        with self.fake_urlopen(tampered), self.assertRaises(core.UserError) as cm:
+            core.download_update(up, lambda p: None, core.CancelToken())
+        self.assertEqual(cm.exception.key, "err_update_download")
+
+    def test_only_installed_windows_app_updates_itself(self):
+        with mock.patch.object(core.sys, "frozen", True, create=True), mock.patch.object(core, "IS_WIN", True):
+            self.assertTrue(core.can_self_update())
+        with mock.patch.object(core, "IS_WIN", False):
+            self.assertFalse(core.can_self_update())
+
+
 if __name__ == "__main__":
     unittest.main()

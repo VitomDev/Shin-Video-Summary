@@ -44,3 +44,11 @@ Name: "{autodesktop}\Destil Video"; Filename: "{app}\Destil Video.exe"; Tasks: d
 
 [Run]
 Filename: "{app}\Destil Video.exe"; Description: "{cm:LaunchProgram,Destil Video}"; Flags: nowait postinstall skipifsilent
+; In-app updates run the installer with /SILENT /UPDATE=1: open the app again when it finishes.
+Filename: "{app}\Destil Video.exe"; Flags: nowait; Check: IsAppUpdate
+
+[Code]
+function IsAppUpdate: Boolean;
+begin
+  Result := ExpandConstant('{param:UPDATE|0}') = '1';
+end;

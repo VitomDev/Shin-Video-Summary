@@ -55,6 +55,10 @@ When a video has no captions, Destil Video downloads only its audio and transcri
 
 You can turn Whisper off in Settings.
 
+## Updates
+
+At startup the app checks GitHub for a newer release (you can turn this off in Settings). When there is one, a link appears at the bottom of the window: on Windows, *Update now* downloads the installer, checks its SHA-256, installs it and opens the app again, keeping your settings and history.
+
 ## Keyboard shortcuts
 
 | Keys | Action |

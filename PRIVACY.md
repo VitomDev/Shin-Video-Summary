@@ -8,7 +8,7 @@ Destil Video runs on your computer. It has no servers, no accounts and no analyt
 | --- | --- | --- |
 | YouTube | Requests for the video page, its captions and, when there are no captions, its audio. In Visual mode, also the video at low quality (360p) | Every summary |
 | Anthropic | Video title, channel, duration, the first 800 characters of the description, the transcript, and your questions. In Visual mode, also up to 60 frames of the video (640 px wide JPEG images) | Every summary and question |
-| GitHub | A request for the latest release version | At startup, if *Tell me about new versions* is on |
+| GitHub | A request for the latest release version, and the new installer when you choose *Update now* | At startup, if *Tell me about new versions* is on |
 | Hugging Face | A request to download the Whisper model | The first time a video without captions is transcribed |
 
 What Anthropic does with the data depends on how you connect: the terms of your Claude account when you use Claude Code, or your API agreement when you use an API key.

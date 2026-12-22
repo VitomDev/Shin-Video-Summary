@@ -849,17 +849,90 @@ def ask(entry, question, cfg, token):
 
 # ---------- updates ----------
 
+INSTALLER_ASSET = re.compile(r"^DestilVideo-Setup-[\w.\-]+\.exe$")
+# /UPDATE=1 tells the installer to start the app again when it finishes (see installer.iss).
+UPDATE_ARGS = ["/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS", "/UPDATE=1"]
+UPDATE_DIR_PREFIX = "destil_update_"
+
+
+def can_self_update():
+    """Only the installed Windows app updates itself; from source or on macOS it opens the release page."""
+    return IS_WIN and bool(getattr(sys, "frozen", False))
+
+
+def parse_release(data):
+    """Newer release from a GitHub 'latest release' response, or None.
+
+    Returns {"version", "page", "asset_url", "size", "sha256"}; asset_url is None when the
+    release has no Windows installer attached.
+    """
+    latest = data.get("tag_name", "")
+    if parse_version(latest) <= parse_version(__version__):
+        return None
+    asset = next((a for a in data.get("assets") or [] if INSTALLER_ASSET.match(a.get("name", ""))), None)
+    digest = (asset or {}).get("digest") or ""
+    return {"version": latest.lstrip("v"), "page": data.get("html_url"),
+            "asset_url": asset and asset.get("browser_download_url"), "size": (asset or {}).get("size", 0),
+            "sha256": digest[7:].lower() if digest.startswith("sha256:") else None}
+
+
 def check_update():
-    """Return (version, url) of a newer release on GitHub, or None. Never raises."""
+    """Return the newer release on GitHub (see parse_release), or None. Never raises."""
     try:
         req = urllib.request.Request(f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest",
                                      headers={"user-agent": f"{APP_NAME}/{__version__}",
                                               "accept": "application/vnd.github+json"})
         with urllib.request.urlopen(req, timeout=10) as r:
-            data = json.loads(r.read().decode("utf-8"))
-        latest = data.get("tag_name", "")
-        if parse_version(latest) > parse_version(__version__):
-            return latest.lstrip("v"), data.get("html_url")
+            return parse_release(json.loads(r.read().decode("utf-8")))
     except Exception as e:
         log.info("Update check skipped: %s", e)
     return None
+
+
+def download_update(update, progress, token):
+    """Download the installer to a new temp folder, check its size and SHA-256, and return its path."""
+    import hashlib
+
+    folder = tempfile.mkdtemp(prefix=UPDATE_DIR_PREFIX)
+    path = os.path.join(folder, f"DestilVideo-Setup-{update['version']}.exe")
+    digest, done = hashlib.sha256(), 0
+    try:
+        req = urllib.request.Request(update["asset_url"], headers={"user-agent": f"{APP_NAME}/{__version__}"})
+        with urllib.request.urlopen(req, timeout=60) as r, open(path, "wb") as f:
+            total = update.get("size") or int(r.headers.get("content-length") or 0)
+            while True:
+                token.check()
+                chunk = r.read(1 << 20)
+                if not chunk:
+                    break
+                f.write(chunk)
+                digest.update(chunk)
+                done += len(chunk)
+                if total:
+                    progress(min(99, done * 100 // total))
+        if update.get("size") and done != update["size"]:
+            raise UserError("err_update_download")
+        if update.get("sha256") and digest.hexdigest() != update["sha256"]:
+            log.error("Update checksum mismatch: %s", digest.hexdigest())
+            raise UserError("err_update_download")
+        return path
+    except (Cancelled, UserError):
+        shutil.rmtree(folder, ignore_errors=True)
+        raise
+    except Exception:
+        log.exception("Update download failed")
+        shutil.rmtree(folder, ignore_errors=True)
+        raise UserError("err_update_download")
+
+
+def install_update(path):
+    """Start the installer, detached, so it can replace the app once the app has quit."""
+    flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+    subprocess.Popen([path] + UPDATE_ARGS, creationflags=flags, close_fds=True)
+    log.info("Started the update installer %s", path)
+
+
+def clean_old_updates():
+    """Delete installers left behind by earlier updates."""
+    for folder in glob.glob(os.path.join(tempfile.gettempdir(), UPDATE_DIR_PREFIX + "*")):
+        shutil.rmtree(folder, ignore_errors=True)
