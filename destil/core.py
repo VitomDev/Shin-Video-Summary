@@ -113,6 +113,121 @@ def parse_version(s):
 
 # ---------- yt-dlp ----------
 
+# YouTube changes often and breaks older yt-dlp versions. The installed app keeps yt-dlp (and the
+# yt-dlp-ejs challenge solver that goes with it) up to date by itself: once a day it downloads the
+# newest wheels from PyPI, checks their SHA-256, and puts them in front of the bundled copies on
+# sys.path. Wheels are zip files that Python imports directly.
+YTDLP_PACKAGES = {"yt-dlp": "yt_dlp", "yt-dlp-ejs": "yt_dlp_ejs"}
+YTDLP_CHECK_EVERY = 24 * 3600
+
+
+def ytdlp_dir():
+    from . import storage
+    path = os.path.join(storage.cache_dir(), "yt-dlp")
+    os.makedirs(path, exist_ok=True)
+    return path
+
+
+def _ytdlp_state():
+    try:
+        with open(os.path.join(ytdlp_dir(), "state.json"), encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def _save_ytdlp_state(state):
+    path = os.path.join(ytdlp_dir(), "state.json")
+    with open(path + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(state, f)
+    os.replace(path + ".tmp", path)
+
+
+def bundled_version(dist):
+    import importlib.metadata
+    try:
+        return importlib.metadata.version(dist)
+    except importlib.metadata.PackageNotFoundError:
+        return "0"
+
+
+def activate_ytdlp():
+    """Use the downloaded yt-dlp wheels when they are newer than the bundled ones. Call before yt_dlp
+    is imported. Returns the yt-dlp version in use."""
+    state = _ytdlp_state()
+    in_use = bundled_version("yt-dlp")
+    for dist, module in YTDLP_PACKAGES.items():
+        got = state.get(dist) or {}
+        path = os.path.join(ytdlp_dir(), got.get("file", ""))
+        if not got.get("file") or not os.path.isfile(path):
+            continue
+        if parse_version(got.get("version")) <= parse_version(bundled_version(dist)):
+            continue
+        if module in sys.modules:
+            log.info("%s already imported; %s %s is used from the next start", module, dist, got["version"])
+            continue
+        if path not in sys.path:
+            sys.path.insert(0, path)
+        if dist == "yt-dlp":
+            in_use = got["version"]
+    return in_use
+
+
+def _pypi_wheel(dist):
+    req = urllib.request.Request(f"https://pypi.org/pypi/{dist}/json",
+                                 headers={"user-agent": f"{APP_NAME}/{__version__}"})
+    with urllib.request.urlopen(req, timeout=15) as r:
+        data = json.loads(r.read().decode("utf-8"))
+    version = data["info"]["version"]
+    wheel = next((u for u in data["urls"] if u.get("packagetype") == "bdist_wheel"
+                  and u["filename"].endswith("-py3-none-any.whl")), None)
+    return version, wheel
+
+
+def _download_checked(url, path, sha256):
+    import hashlib
+    req = urllib.request.Request(url, headers={"user-agent": f"{APP_NAME}/{__version__}"})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        data = r.read()
+    if hashlib.sha256(data).hexdigest() != sha256:
+        raise ValueError(f"checksum mismatch for {url}")
+    with open(path + ".tmp", "wb") as f:
+        f.write(data)
+    os.replace(path + ".tmp", path)
+
+
+def update_ytdlp(force=False):
+    """Download newer yt-dlp and yt-dlp-ejs wheels, at most once a day. Never raises.
+    Returns the new yt-dlp version when one was downloaded, else None."""
+    state = _ytdlp_state()
+    if not force and time.time() - state.get("checked", 0) < YTDLP_CHECK_EVERY:
+        return None
+    new = None
+    try:
+        for dist in YTDLP_PACKAGES:
+            version, wheel = _pypi_wheel(dist)
+            have = (state.get(dist) or {}).get("version") or "0"
+            if parse_version(version) <= max(parse_version(have), parse_version(bundled_version(dist))):
+                continue
+            if not wheel or not wheel.get("digests", {}).get("sha256"):
+                continue
+            _download_checked(wheel["url"], os.path.join(ytdlp_dir(), wheel["filename"]), wheel["digests"]["sha256"])
+            old = (state.get(dist) or {}).get("file")
+            state[dist] = {"version": version, "file": wheel["filename"]}
+            if old and old != wheel["filename"]:
+                try:
+                    os.remove(os.path.join(ytdlp_dir(), old))
+                except OSError:
+                    pass  # still in use by this run; cleaned up next time
+            log.info("Downloaded %s %s", dist, version)
+            if dist == "yt-dlp":
+                new = version
+        state["checked"] = time.time()
+        _save_ytdlp_state(state)
+    except Exception as e:
+        log.info("yt-dlp update skipped: %s", e)
+    return new
+
 def bundled_deno():
     """The Deno shipped with the app (bin/ in the PyInstaller bundle), or the one the `deno`
     package installs when running from source. None if there is neither."""
@@ -145,7 +260,15 @@ def js_runtimes():
     return found
 
 
+_ytdlp_logged = False
+
+
 def ydl_opts(**extra):
+    global _ytdlp_logged
+    if not _ytdlp_logged:
+        import yt_dlp.version
+        log.info("Using yt-dlp %s from %s", yt_dlp.version.__version__, os.path.dirname(yt_dlp.version.__file__))
+        _ytdlp_logged = True
     opts = {"quiet": True, "no_warnings": True, "noprogress": True, "noplaylist": True}
     runtimes = js_runtimes()
     if runtimes:
@@ -849,9 +972,9 @@ def ask(entry, question, cfg, token):
 
 # ---------- updates ----------
 
-INSTALLER_ASSET = re.compile(r"^DestilVideo-Setup-[\w.\-]+\.exe$")
-# /UPDATE=1 tells the installer to start the app again when it finishes (see installer.iss).
-UPDATE_ARGS = ["/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS", "/UPDATE=1"]
+INSTALLER_ASSET = re.compile(r"^(DestilSetup|DestilVideo-Setup-[\w.\-]+)\.exe$")
+# A silent install starts the app again when it finishes (see installer.iss).
+UPDATE_ARGS = ["/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS"]
 UPDATE_DIR_PREFIX = "destil_update_"
 
 
@@ -894,7 +1017,7 @@ def download_update(update, progress, token):
     import hashlib
 
     folder = tempfile.mkdtemp(prefix=UPDATE_DIR_PREFIX)
-    path = os.path.join(folder, f"DestilVideo-Setup-{update['version']}.exe")
+    path = os.path.join(folder, "DestilSetup.exe")
     digest, done = hashlib.sha256(), 0
     try:
         req = urllib.request.Request(update["asset_url"], headers={"user-agent": f"{APP_NAME}/{__version__}"})

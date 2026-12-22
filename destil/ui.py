@@ -19,8 +19,37 @@ BASE_DIR = getattr(sys, "_MEIPASS", os.path.dirname(os.path.dirname(os.path.absp
 MOD = "Command" if IS_MAC else "Control"
 MOD_LABEL = "⌘" if IS_MAC else "Ctrl+"
 
-BG, FG, MUTED, ACCENT, FIELD = "#16161a", "#e8e8ea", "#8a8a93", "#d97757", "#222228"
-RAISED, RAISED_HOVER, LINE, ACCENT_HOVER = "#2c2c34", "#383841", "#2a2a31", "#c4664a"
+def system_uses_light_theme():
+    """Whether apps should be light, as set in Windows (Personalization > Colors) or macOS.
+    DESTIL_THEME=light|dark overrides it."""
+    forced = os.environ.get("DESTIL_THEME", "").lower()
+    if forced in ("light", "dark"):
+        return forced == "light"
+    try:
+        if IS_WIN:
+            import winreg
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER,
+                                r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize") as key:
+                return winreg.QueryValueEx(key, "AppsUseLightTheme")[0] == 1
+        if IS_MAC:
+            out = subprocess.run(["defaults", "read", "-g", "AppleInterfaceStyle"], capture_output=True, text=True)
+            return "dark" not in out.stdout.lower()
+    except (OSError, ImportError):
+        pass
+    return False
+
+
+LIGHT = system_uses_light_theme()
+if LIGHT:
+    BG, FG, MUTED, ACCENT, FIELD = "#f7f7f9", "#1c1c21", "#6a6a74", "#c9623f", "#ffffff"
+    RAISED, RAISED_HOVER, LINE, ACCENT_HOVER = "#e9e9ee", "#dcdce3", "#e2e2e8", "#b0532f"
+    DISABLED_FG, FIELD_DISABLED, PLACEHOLDER = "#a5a5ad", "#efeff3", "#9a9aa3"
+    ERROR, SUCCESS, SCROLL, SCROLL_ACTIVE = "#c0392b", "#2e8b46", "#c9c9d1", "#b0b0b9"
+else:
+    BG, FG, MUTED, ACCENT, FIELD = "#16161a", "#e8e8ea", "#8a8a93", "#d97757", "#222228"
+    RAISED, RAISED_HOVER, LINE, ACCENT_HOVER = "#2c2c34", "#383841", "#2a2a31", "#c4664a"
+    DISABLED_FG, FIELD_DISABLED, PLACEHOLDER = "#5c5c64", "#1c1c21", "#6b6b74"
+    ERROR, SUCCESS, SCROLL, SCROLL_ACTIVE = "#e07a6a", "#7bc47f", "#33333b", "#44444d"
 APP_ID = "VitomDev.DestilVideo"  # Windows groups the taskbar button (and its icon) by this id
 FAMILY = "Segoe UI" if IS_WIN else ("Helvetica Neue" if IS_MAC else "DejaVu Sans")
 FONT, SMALL = (FAMILY, 11), (FAMILY, 9)
@@ -124,7 +153,7 @@ def pill_button(parent, text, command):
     """A quiet button with a background, for actions on the summary."""
     b = tk.Button(parent, text=text, command=command, relief="flat", cursor="hand2", bd=0,
                   bg=RAISED, fg=FG, activebackground=RAISED_HOVER, activeforeground=FG,
-                  disabledforeground="#5c5c64", highlightthickness=0, font=(FAMILY, 10), padx=14, pady=3)
+                  disabledforeground=DISABLED_FG, highlightthickness=0, font=(FAMILY, 10), padx=14, pady=3)
     hover(b, RAISED, RAISED_HOVER)
     return b
 
@@ -303,7 +332,7 @@ class LoginDialog(Dialog):
         self.login = None
         self.fallback.pack_forget()
         self.btn.config(state="normal")
-        self.msg.config(text=t("login_failed") + (f"\n{detail}" if detail else ""), fg="#e07a6a")
+        self.msg.config(text=t("login_failed") + (f"\n{detail}" if detail else ""), fg=ERROR)
 
     def close(self):
         self.token.cancel()
@@ -390,7 +419,7 @@ class SettingsDialog(Dialog):
 
     def entry(self, parent, var, row, **kw):
         e = tk.Entry(parent, textvariable=var, bg=FIELD, fg=FG, insertbackground=FG, relief="flat",
-                     font=(FAMILY, 10), width=46, disabledbackground="#1c1c21", **kw)
+                     font=(FAMILY, 10), width=46, disabledbackground=FIELD_DISABLED, **kw)
         e.grid(row=row, column=0, columnspan=2, sticky="we", padx=(24, 0), pady=(4, 0), ipady=4)
         return e
 
@@ -421,10 +450,10 @@ class SettingsDialog(Dialog):
             self.login_btn.pack_forget()
         elif state["loggedIn"]:
             who = state.get("email") or state.get("authMethod") or ""
-            self.account.config(text=t("account_in", who=who), fg="#7bc47f")
+            self.account.config(text=t("account_in", who=who), fg=SUCCESS)
             self.login_btn.pack_forget()
         else:
-            self.account.config(text=t("account_out"), fg="#e07a6a")
+            self.account.config(text=t("account_out"), fg=ERROR)
             self.login_btn.pack(side="left", padx=(8, 0))
             self.login_btn.config(state="normal" if self.backend.get() == "cli" else "disabled")
 
@@ -450,9 +479,9 @@ class SettingsDialog(Dialog):
         def work():
             try:
                 core.test_connection(cfg, core.CancelToken())
-                msg, color = t("test_ok"), "#7bc47f"
+                msg, color = t("test_ok"), SUCCESS
             except Exception as e:
-                msg, color = error_text(e), "#e07a6a"
+                msg, color = error_text(e), ERROR
             self.after(0, lambda: self.winfo_exists() and self.test_result.config(text=msg, fg=color))
 
         threading.Thread(target=work, daemon=True).start()
@@ -734,7 +763,7 @@ class App(tk.Tk):
                             relief="flat", bd=0, highlightthickness=0, font=BIG)
         self.url.pack(side="left", fill="x", expand=True, ipady=6, padx=(0, 12))
         self.url.bind("<Return>", lambda e: self.run())
-        self.placeholder = tk.Label(row, text=t("url_placeholder"), bg=FIELD, fg="#6b6b74", font=BIG, cursor="xterm")
+        self.placeholder = tk.Label(row, text=t("url_placeholder"), bg=FIELD, fg=PLACEHOLDER, font=BIG, cursor="xterm")
         self.placeholder.bind("<Button-1>", lambda e: self.url.focus_set())
         self.url_var.trace_add("write", lambda *a: self.update_placeholder())
         self.btn = flat_button(row, t("summarize"), self.run, primary=True)
@@ -809,6 +838,8 @@ class App(tk.Tk):
             pass
         self.update_placeholder()
         self.url.focus_set()
+        if getattr(sys, "frozen", False):
+            threading.Thread(target=self.keep_ytdlp_fresh, daemon=True).start()
         if self.cfg["check_updates"]:
             threading.Thread(target=self.look_for_update, daemon=True).start()
         if not self.cfg["welcomed"]:
@@ -831,9 +862,9 @@ class App(tk.Tk):
         self.option_add("*TCombobox*Listbox.selectBackground", ACCENT)
         s.configure("Horizontal.TProgressbar", background=ACCENT, troughcolor=FIELD, bordercolor=BG,
                     lightcolor=ACCENT, darkcolor=ACCENT)
-        s.configure("Vertical.TScrollbar", background="#33333b", troughcolor=FIELD, bordercolor=FIELD,
-                    lightcolor="#33333b", darkcolor="#33333b", arrowcolor=MUTED, gripcount=0)
-        s.map("Vertical.TScrollbar", background=[("active", "#44444d")])
+        s.configure("Vertical.TScrollbar", background=SCROLL, troughcolor=FIELD, bordercolor=FIELD,
+                    lightcolor=SCROLL, darkcolor=SCROLL, arrowcolor=MUTED, gripcount=0)
+        s.map("Vertical.TScrollbar", background=[("active", SCROLL_ACTIVE)])
 
     # ----- small actions -----
 
@@ -905,8 +936,13 @@ class App(tk.Tk):
             f.write("\n".join(lines).rstrip() + "\n")
         self.set_status(t("exported", name=os.path.basename(path)))
 
-    def look_for_update(self):
+    def keep_ytdlp_fresh(self):
+        """Daily yt-dlp update, whatever the update-notice setting: YouTube breaks old versions."""
         core.clean_old_updates()
+        if core.update_ytdlp() and "yt_dlp" not in sys.modules:
+            core.activate_ytdlp()  # nothing has used yt-dlp yet: switch to the new one now
+
+    def look_for_update(self):
         found = core.check_update()
         if found:
             self.after(0, lambda: self.show_update(found))
@@ -1143,13 +1179,41 @@ class App(tk.Tk):
             self.show_text(error)
             self.status.config(text=msg)
 
+_instance_lock = None  # keeps the single-instance mutex alive while the app runs
+
+
+def already_running():
+    """On Windows, True if Destil Video is already open; that window is brought to the front."""
+    global _instance_lock
+    if not IS_WIN:
+        return False
+    try:
+        import ctypes
+        k32, u32 = ctypes.windll.kernel32, ctypes.windll.user32
+        k32.CreateMutexW.restype = ctypes.c_void_p
+        _instance_lock = k32.CreateMutexW(None, False, "Local\\" + APP_ID)
+        if k32.GetLastError() != 183:  # ERROR_ALREADY_EXISTS
+            return False
+        hwnd = u32.FindWindowW(None, APP_NAME)
+        if hwnd:
+            u32.ShowWindow(hwnd, 9)  # SW_RESTORE
+            u32.SetForegroundWindow(hwnd)
+        return True
+    except (AttributeError, OSError):
+        return False
+
+
 def main():
+    if already_running():
+        return
     storage.setup_logging()
     try:
         storage.migrate_legacy()
     except OSError:
         log.exception("Migration failed")
     log.info("%s %s starting", APP_NAME, __version__)
+    if getattr(sys, "frozen", False):
+        log.info("yt-dlp %s", core.activate_ytdlp())
     if IS_WIN:  # own taskbar button and icon, also when run with python.exe from source
         try:
             import ctypes

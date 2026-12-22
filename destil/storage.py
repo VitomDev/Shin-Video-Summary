@@ -28,6 +28,19 @@ def data_dir():
     return path
 
 
+def cache_dir():
+    """Downloaded things that can be fetched again (the up-to-date yt-dlp): %LOCALAPPDATA% on Windows."""
+    if IS_WIN:
+        base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
+    elif IS_MAC:
+        base = os.path.expanduser("~/Library/Caches")
+    else:
+        base = os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache")
+    path = os.path.join(base, APP_NAME)
+    os.makedirs(path, exist_ok=True)
+    return path
+
+
 def config_file():
     return os.path.join(data_dir(), "config.json")
 

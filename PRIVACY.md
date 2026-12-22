@@ -9,6 +9,7 @@ Destil Video runs on your computer. It has no servers, no accounts and no analyt
 | YouTube | Requests for the video page, its captions and, when there are no captions, its audio. In Visual mode, also the video at low quality (360p) | Every summary |
 | Anthropic | Video title, channel, duration, the first 800 characters of the description, the transcript, and your questions. In Visual mode, also up to 60 frames of the video (640 px wide JPEG images) | Every summary and question |
 | GitHub | A request for the latest release version, and the new installer when you choose *Update now* | At startup, if *Tell me about new versions* is on |
+| PyPI | A request for the latest yt-dlp and yt-dlp-ejs versions, and their download when newer | Once a day, while the app is open |
 | Hugging Face | A request to download the Whisper model | The first time a video without captions is transcribed |
 
 What Anthropic does with the data depends on how you connect: the terms of your Claude account when you use Claude Code, or your API agreement when you use an API key.
@@ -23,4 +24,6 @@ In the data folder (`%APPDATA%\Destil Video` on Windows, `~/Library/Application 
 
 In Visual mode the video is downloaded to a temporary folder and deleted as soon as its frames are taken; the frames are not stored.
 
-Uninstalling the app does not delete this folder; delete it by hand if you want to.
+The up-to-date copy of yt-dlp is kept in `%LOCALAPPDATA%\Destil Video` (`~/Library/Caches/Destil Video` on macOS).
+
+Uninstalling the app on Windows deletes both folders, with your settings and history.

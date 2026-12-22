@@ -63,5 +63,19 @@ class I18nTest(unittest.TestCase):
         self.assertEqual(used - set(STRINGS["es"]), set())
 
 
+class UiImportTest(unittest.TestCase):
+    """The interface module must import in both themes (a broken palette stops the app at launch)."""
+
+    def test_imports_in_light_and_dark(self):
+        import importlib
+        for theme in ("light", "dark"):
+            with mock.patch.dict(os.environ, {"DESTIL_THEME": theme}):
+                sys.modules.pop("destil.ui", None)
+                ui = importlib.import_module("destil.ui")
+                self.assertEqual(ui.LIGHT, theme == "light")
+                for name in ("BG", "FG", "ERROR", "SUCCESS", "SCROLL", "SCROLL_ACTIVE", "PLACEHOLDER"):
+                    self.assertRegex(getattr(ui, name), r"^#[0-9a-f]{6}$")
+
+
 if __name__ == "__main__":
     unittest.main()

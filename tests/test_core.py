@@ -305,6 +305,60 @@ class CliAuthTest(unittest.TestCase):
         self.assertEqual(login.url, "https://claude.ai/oauth/authorize?x=1&y=2")
 
 
+class YtdlpUpdateTest(unittest.TestCase):
+    def setUp(self):
+        import tempfile
+        self.dir = tempfile.mkdtemp()
+        self.patches = [mock.patch.object(core, "ytdlp_dir", return_value=self.dir),
+                        mock.patch.object(core, "bundled_version", return_value="2026.1.1")]
+        for p in self.patches:
+            p.start()
+        self.path_before = list(core.sys.path)
+
+    def tearDown(self):
+        for p in self.patches:
+            p.stop()
+        core.sys.path[:] = self.path_before
+        __import__("shutil").rmtree(self.dir, ignore_errors=True)
+
+    def fake_pypi(self, versions):
+        def wheel(dist):
+            v = versions[dist]
+            name = dist.replace("-", "_") + f"-{v}-py3-none-any.whl"
+            return v, {"filename": name, "url": "https://x/" + name, "digests": {"sha256": "ab" * 32}}
+        return mock.patch.object(core, "_pypi_wheel", side_effect=wheel)
+
+    def fake_download(self):
+        def write(url, path, sha):
+            open(path, "wb").close()
+        return mock.patch.object(core, "_download_checked", side_effect=write)
+
+    def test_downloads_newer_and_activates_it(self):
+        with self.fake_pypi({"yt-dlp": "2026.2.2", "yt-dlp-ejs": "2026.1.1"}), self.fake_download() as dl:
+            self.assertEqual(core.update_ytdlp(force=True), "2026.2.2")
+        self.assertEqual(dl.call_count, 1)  # ejs is not newer than the bundled one
+        with mock.patch.dict(core.sys.modules, {"yt_dlp": None}):
+            del core.sys.modules["yt_dlp"]
+            self.assertEqual(core.activate_ytdlp(), "2026.2.2")
+        self.assertTrue(core.sys.path[0].endswith("yt_dlp-2026.2.2-py3-none-any.whl"))
+
+    def test_checks_once_a_day(self):
+        with self.fake_pypi({"yt-dlp": "2026.1.1", "yt-dlp-ejs": "2026.1.1"}) as pypi, self.fake_download():
+            core.update_ytdlp()
+            core.update_ytdlp()
+        self.assertEqual(pypi.call_count, 2)  # one call per package, only on the first run
+
+    def test_never_raises(self):
+        with mock.patch.object(core, "_pypi_wheel", side_effect=OSError("offline")):
+            self.assertIsNone(core.update_ytdlp(force=True))
+
+    def test_ignores_wheels_older_than_bundled(self):
+        core._save_ytdlp_state({"yt-dlp": {"version": "2025.1.1", "file": "old.whl"}})
+        open(__import__("os").path.join(self.dir, "old.whl"), "wb").close()
+        self.assertEqual(core.activate_ytdlp(), "2026.1.1")
+        self.assertEqual(core.sys.path, self.path_before)
+
+
 class UpdateTest(unittest.TestCase):
     PAYLOAD = b"fake installer " * 1000
 

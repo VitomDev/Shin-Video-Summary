@@ -1,6 +1,6 @@
 # Builds the app (PyInstaller) and the Windows installer (Inno Setup 6).
 # Usage: .\build.ps1 [-Python <python.exe of a clean venv>] [-Dist <out dir>] [-Work <temp dir>]
-# Output: <Dist>\DestilVideo-Setup-<version>.exe
+# Output: <Dist>\DestilSetup.exe
 param([string]$Python = "python", [string]$Dist = "dist", [string]$Work = "build")
 # Native tools write progress to stderr; failures are checked via $LASTEXITCODE.
 $ErrorActionPreference = "Continue"
@@ -22,7 +22,7 @@ if ($LASTEXITCODE -or -not (Test-Path $deno)) { throw "Deno binary not found (pi
 & $Python -m PyInstaller --noconfirm --clean --windowed --distpath $Dist --workpath $Work --name "Destil Video" `
     --icon assets\icon.ico --add-data "assets\icon.ico;assets" --add-data "assets\icon.png;assets" `
     --add-data "THIRD_PARTY_NOTICES.md;." --add-data "LICENSE;." `
-    --collect-data faster_whisper --collect-binaries ctranslate2 --collect-all yt_dlp_ejs `
+    --collect-data faster_whisper --collect-binaries ctranslate2 --collect-all yt_dlp_ejs --copy-metadata yt-dlp --copy-metadata yt-dlp-ejs `
     --add-binary "$deno;bin" `
     --exclude-module torch --exclude-module tensorflow --exclude-module matplotlib `
     --exclude-module PIL --exclude-module numpy.tests --exclude-module PyInstaller `
@@ -38,4 +38,4 @@ if (-not $iscc) { throw "Inno Setup 6 (ISCC.exe) not found" }
 $distFull = (Resolve-Path $Dist).Path
 & $iscc /Q "/DAppVersion=$version" "/DDistDir=$distFull" "/O$distFull" installer.iss
 if ($LASTEXITCODE) { throw "Inno Setup failed" }
-Get-Item "$Dist\DestilVideo-Setup-$version.exe"
+Get-Item "$Dist\DestilSetup.exe"

@@ -1,0 +1,17 @@
+{
+  "appId": "{9C41E7A2-3B5D-4F86-A1C0-5E2D7B9F4A13}",
+  "name": "Destil Video",
+  "tagline": "Summarize YouTube videos with Claude: paste a link, get the gist",
+  "category": "Media",
+  "icon": "assets/icon.png",
+  "screenshots": [
+    "docs/main.png",
+    "docs/history.png",
+    "docs/ask.png"
+  ],
+  "installer": "Destil*Setup*.exe",
+  "exe": "Destil Video.exe",
+  "settings": [
+    "%APPDATA%\\Destil Video"
+  ]
+}

@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.4.0 — 2026-12-22
+
+Ready for Vitool Box.
+
+### Added
+- yt-dlp keeps itself up to date: once a day the app downloads the newest yt-dlp and yt-dlp-ejs from PyPI, checks their SHA-256 and uses them from the next video, so it keeps working when YouTube changes without waiting for a new Destil Video release.
+- Light or dark like Windows.
+- Only one window: opening the app again brings the open one to the front.
+- `vitool.json`, so Vitool Box can list, install and update the app.
+- `TRADEMARKS.md`, and a notice in the installer that the app is free and only published on GitHub.
+
+### Changed
+- The installer is now `DestilSetup.exe`, without the version in its name, like the other VitomDev apps.
+- Silent installs and upgrades (from Vitool Box or from Update now) open the app again when they finish.
+- The Start menu shortcut moved into its own folder, next to an uninstall shortcut.
+- Uninstalling removes the settings, the history and the downloaded yt-dlp.
+- Windows 10 version 1809 or newer is required.
+- README rewritten in the style of the other VitomDev apps.
+
 ## 1.3.1 — 2026-12-22
 
 ### Changed
