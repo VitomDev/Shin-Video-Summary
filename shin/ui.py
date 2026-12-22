@@ -1608,7 +1608,7 @@ class App(tk.Tk):
 
 
 _instance_lock = None  # keeps the single-instance mutex alive while the app runs
-
+_waiting_lock = None  # the same for the one start that may wait for the previous instance to end
 
 CLOSING_WAIT = 15  # seconds; closing takes 5 at most, plus ending the programs in use
 
@@ -1618,8 +1618,12 @@ def show_open_window():
     closing (its window is hidden; a minimized one is not) or still starting."""
     import ctypes
     u32 = ctypes.windll.user32
-    hwnd = u32.FindWindowW("TkTopLevel", APP_NAME)  # an Explorer window may have the same title
-    if not hwnd or not u32.IsWindowVisible(hwnd):
+    u32.FindWindowExW.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_wchar_p]
+    # Only Tk windows: an Explorer one may have the same title. A hung instance may have left a hidden one.
+    hwnd = u32.FindWindowExW(None, None, "TkTopLevel", APP_NAME)
+    while hwnd and not u32.IsWindowVisible(hwnd):
+        hwnd = u32.FindWindowExW(None, hwnd, "TkTopLevel", APP_NAME)
+    if not hwnd:
         return False
     u32.ShowWindow(hwnd, 9)  # SW_RESTORE
     u32.SetForegroundWindow(hwnd)
@@ -1628,8 +1632,9 @@ def show_open_window():
 
 def already_running():
     """On Windows, True if Shin Video Summary is already open; that window is brought to the front. If the
-    other one is closing, wait for it to end and start normally."""
-    global _instance_lock
+    other one is closing, wait for it to end and start normally. Only one start waits: two copies at once
+    would overwrite each other's history, so the rest count as already running."""
+    global _instance_lock, _waiting_lock
     if not IS_WIN:
         return False
     try:
@@ -1641,11 +1646,20 @@ def already_running():
         while True:
             _instance_lock = k32.CreateMutexW(None, False, "Local\\" + APP_ID)
             if k32.GetLastError() != 183:  # ERROR_ALREADY_EXISTS
+                if _waiting_lock:
+                    k32.CloseHandle(_waiting_lock)
+                    _waiting_lock = None
                 return False
             if show_open_window():
                 return True
+            if not _waiting_lock:
+                lock = k32.CreateMutexW(None, False, "Local\\" + APP_ID + ".waiting")
+                if k32.GetLastError() == 183:
+                    k32.CloseHandle(lock)
+                    return True
+                _waiting_lock = lock
             if time.monotonic() > deadline:  # it hangs with no window: do not leave the user without the app
-                return False
+                return False  # and keep _waiting_lock, so that no other start does the same
             k32.CloseHandle(_instance_lock)  # an open handle would keep the mutex alive
             time.sleep(0.1)
     except (AttributeError, OSError):
