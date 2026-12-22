@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.3.1 — 2026-12-22
 
 ### Changed
 - New logo: three lines that narrow and fall into a drop, a long video distilled into what matters.
