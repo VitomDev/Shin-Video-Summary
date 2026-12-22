@@ -61,6 +61,8 @@ Choose one under **Settings → AI**, then press **Test connection**:
 | Ollama, LM Studio | The app running on your computer with a model downloaded. Nothing leaves your computer |
 | Another OpenAI-compatible server | Its address (for example `http://localhost:8000/v1`) and, if it asks for one, a key |
 
+<p align="center"><img src="docs/settings.png" width="380" alt="Settings"></p>
+
 Leave **Model** empty to use the provider's newest small, cheap model, or press **Show models** to pick one. Visual mode needs a model that accepts images. Keys are stored encrypted for your Windows user.
 
 Check the terms of your plan or API agreement for how you may use it.
