@@ -838,7 +838,7 @@ REFUSED = ("refusal", "content_filter")
 
 def finish_answer(text, reason, name):
     """The answer to use, Partial if it is incomplete. An empty or refused answer is an error."""
-    text = (text or "").strip()
+    text = storage.whole_text(text or "").strip()
     if reason in REFUSED:
         log.error("%s refused to answer (%s)", name, reason)
         raise UserError("err_ai_refused", name=name)

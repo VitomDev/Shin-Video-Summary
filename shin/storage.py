@@ -204,11 +204,18 @@ def _read_json(path, kind):
     return None
 
 
+def whole_text(text):
+    """Text that can be written as UTF-8: half an emoji (a lone surrogate, as in an answer cut in the
+    middle of one) becomes the replacement character, and two halves become the emoji."""
+    return text.encode("utf-16-le", "surrogatepass").decode("utf-16-le", "replace")
+
+
 def _write_json(path, data):
+    text = whole_text(json.dumps(data, ensure_ascii=False, indent=1))
     tmp = path + ".tmp"
     try:
         with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=1)
+            f.write(text)
             f.flush()
             os.fsync(f.fileno())  # on disk before it replaces the good copy, in case of a power cut
         _patiently(lambda: os.replace(tmp, path))
