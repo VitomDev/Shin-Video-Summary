@@ -90,7 +90,7 @@ def error_text(exc):
     if isinstance(exc, core.UserError):
         return t(exc.key, **exc.kw)
     log.exception("Unexpected error")
-    return t("err_unexpected", detail=str(exc)[:300])
+    return t("err_unexpected", detail=storage.redact(exc)[:300])
 
 
 def hover(widget, normal, over, option="bg"):
@@ -258,7 +258,10 @@ class WelcomeDialog(Dialog):
 
     def start(self):
         self.app.cfg["welcomed"] = True
-        storage.save_config(self.app.cfg)
+        try:
+            storage.save_config(self.app.cfg)
+        except OSError:
+            self.app.set_status(t("settings_not_saved"))
         self.destroy()
         SettingsDialog(self.app)
 
@@ -383,6 +386,7 @@ class SettingsDialog(Dialog):
     def __init__(self, app):
         super().__init__(app, t("settings"))
         self.app, cfg = app, app.cfg
+        self.check_id = 0
         self.current = cfg["backend"] if cfg["backend"] in core.BACKENDS else "cli"
         self.keys, self.models = dict(cfg.get("keys") or {}), dict(cfg.get("models") or {})
         self.path = tk.StringVar(value=cfg["claude_path"])
@@ -536,7 +540,7 @@ class SettingsDialog(Dialog):
         """Keep what was typed for the connection on screen before showing another one."""
         b = self.current
         if b in core.PROVIDERS:
-            self.keys[b] = self.other_key.get().strip()
+            self.keys[b] = storage.clean_key(self.other_key.get())
         if b not in core.CLAUDE_BACKENDS:
             self.models[b] = self.free_model.get().strip()
 
@@ -589,18 +593,43 @@ class SettingsDialog(Dialog):
         self.refresh()
 
     def refresh(self):
-        if self.current == "cli":
-            found = core.find_claude(self.path.get().strip())
-            self.detected.config(text=t("detected", path=short_path(found)) if found else t("not_found"))
-            self.show_account()
-        elif self.current == "codex":
-            found = core.find_codex(self.codex_path.get().strip())
-            self.codex_detected.config(text=t("detected", path=short_path(found)) if found else t("codex_not_found"))
-            self.show_codex_account(found)
+        """Look for Claude Code or Codex and its account, in the background: it can take seconds."""
+        kind = self.current
+        self.check_id += 1  # an older check still running no longer counts
+        if kind not in ("cli", "codex"):
+            return
+        check, custom = self.check_id, (self.path if kind == "cli" else self.codex_path).get().strip()
+        if kind == "cli":
+            self.detected.config(text="")
+            self.login_btn.pack_forget()
+            self.account.config(text=t("checking_account"), fg=MUTED)
+        else:
+            self.codex_detected.config(text="")
+            self.codex_login_btn.pack_forget()
+            self.codex_get.pack_forget()
+            self.codex_account.config(text=t("checking_account"), fg=MUTED)
 
-    def show_account(self):
-        claude = core.find_claude(self.path.get().strip())
-        state = core.cli_auth(claude) if claude else None
+        def work():
+            exe = state = None
+            try:
+                exe = core.find_claude(custom) if kind == "cli" else core.find_codex(custom)
+                if exe:
+                    state = core.cli_auth(exe) if kind == "cli" else core.codex_logged_in(exe)
+            except Exception:
+                log.exception("Could not check the account")
+            self.after(0, lambda: self.winfo_exists() and check == self.check_id and self.show_check(kind, exe, state))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def show_check(self, kind, found, state):
+        if kind == "cli":
+            self.detected.config(text=t("detected", path=short_path(found)) if found else t("not_found"))
+            self.show_account(state)
+        else:
+            self.codex_detected.config(text=t("detected", path=short_path(found)) if found else t("codex_not_found"))
+            self.show_codex_account(found, state)
+
+    def show_account(self, state):
         if state is None:
             self.account.config(text="")
             self.login_btn.pack_forget()
@@ -612,14 +641,13 @@ class SettingsDialog(Dialog):
             self.account.config(text=t("account_out"), fg=ERROR)
             self.login_btn.pack(side="left", padx=(8, 0))
 
-    def show_codex_account(self, codex):
+    def show_codex_account(self, codex, state):
         self.codex_login_btn.pack_forget()
         self.codex_get.pack_forget()
         if not codex:
             self.codex_account.config(text="")
             self.codex_get.pack(side="left")
             return
-        state = core.codex_logged_in(codex)
         if state:
             self.codex_account.config(text=t("codex_signed_in"), fg=SUCCESS)
         elif state is False:
@@ -664,7 +692,7 @@ class SettingsDialog(Dialog):
     def values(self):
         self.store_current()
         return dict(backend=self.current, model=self.claude_model(), claude_path=self.path.get().strip(),
-                    api_key=self.key.get().strip(), keys={k: v for k, v in self.keys.items() if v},
+                    api_key=storage.clean_key(self.key.get()), keys={k: v for k, v in self.keys.items() if v},
                     models={k: v for k, v in self.models.items() if v}, base_url=self.url.get().strip(),
                     codex_path=self.codex_path.get().strip(), length=self.length(), summary_lang=self.slang(),
                     use_whisper=self.whisper.get(), check_updates=self.updates.get())
@@ -684,10 +712,26 @@ class SettingsDialog(Dialog):
 
         threading.Thread(target=work, daemon=True).start()
 
+    def bad_key(self, values):
+        """The provider whose key cannot be right, or None."""
+        keys = dict(values["keys"], api=values["api_key"])
+        bad = next((b for b, key in keys.items() if not storage.key_is_valid(key)), None)
+        return bad and ("Anthropic" if bad == "api" else core.provider_name(bad) or backend_label(bad))
+
     def save(self):
         old_lang = self.app.cfg["ui_lang"]
-        self.app.cfg.update(self.values(), ui_lang=self.ui_lang())
-        storage.save_config(self.app.cfg)
+        values = dict(self.values(), ui_lang=self.ui_lang())
+        bad = self.bad_key(values)
+        if bad:
+            self.test_result.config(text=t("err_key_chars", name=bad), fg=ERROR)
+            return
+        try:
+            storage.save_config(dict(self.app.cfg, **values))
+        except OSError:
+            self.test_result.config(text=t("settings_unreadable" if storage.config_unread() else "settings_not_saved"),
+                                    fg=ERROR)
+            return
+        self.app.cfg.update(values)
         self.app.length_set(self.app.cfg["length"])
         self.app.set_status(t("saved_restart") if self.app.cfg["ui_lang"] != old_lang else t("saved"))
         self.destroy()
@@ -750,7 +794,11 @@ class HistoryDialog(Dialog):
     def __init__(self, app):
         super().__init__(app, t("history"))
         self.app = app
-        self.items = storage.load_history()
+        self.items, self.error = [], ""
+        try:
+            self.items = storage.load_history()
+        except OSError:
+            self.error = t("history_unreadable")
         self.view = []
         self.label(self, t("history"), font=HEAD).pack(anchor="w")
         self.totals = self.label(self, "", fg=MUTED, font=SMALL)
@@ -811,11 +859,14 @@ class HistoryDialog(Dialog):
             self.list.insert("end", f"  {it['date']}   {it['title']}  ·  {it['channel']}")
         if self.view:
             self.list.selection_set(0)
+        if self.error:
+            self.totals.config(text=self.error, fg=ERROR)
+            return
         n = len(self.items)
         used = sum(it.get("tokens", 0) for it in self.items)
         saved = sum(it.get("saved", 0) for it in self.items)
         self.totals.config(text=t("history_totals" if saved else "history_totals_plain", n=n, s=t("plural_one") if n == 1 else t("plural_s"),
-                                  used=fmt(used), saved=fmt(saved)))
+                                  used=fmt(used), saved=fmt(saved)), fg=MUTED)
 
     def selected(self):
         sel = self.list.curselection()
@@ -832,8 +883,11 @@ class HistoryDialog(Dialog):
         if not it:
             return
         i = self.list.curselection()[0]
-        self.items = [x for x in self.items if x is not it]
-        storage.save_history(self.items)
+        try:
+            self.items, self.error = storage.delete_history(it), ""  # the file may have newer summaries by now
+        except OSError:
+            self.totals.config(text=t("delete_failed"), fg=ERROR)
+            return
         self.fill()
         if self.view:
             self.list.selection_clear(0, "end")
@@ -846,7 +900,8 @@ class AskDialog(Dialog):
         self.app, self.entry, self.token = app, entry, None
         self.resizable(True, True)
         self.label(self, entry["title"], font=(FAMILY, 11), wraplength=600).pack(anchor="w")
-        self.label(self, t("ask_hint"), fg=MUTED, font=SMALL).pack(anchor="w", pady=(2, 8))
+        no_transcript = "transcript" in entry and not (entry["transcript"] or "").strip()
+        self.label(self, t("ask_hint_summary" if no_transcript else "ask_hint"), fg=MUTED, font=SMALL).pack(anchor="w", pady=(2, 8))
         row = tk.Frame(self, bg=BG)
         row.pack(fill="x")
         self.question = tk.Entry(row, bg=FIELD, fg=FG, insertbackground=FG, relief="flat", font=FONT)
@@ -878,15 +933,20 @@ class AskDialog(Dialog):
             return
         self.token = core.CancelToken()
         self.btn.config(state="disabled")
-        self.status.config(text=t("thinking"))
+        self.status.config(text=t("thinking"), fg=MUTED)
         token, cfg = self.token, dict(self.app.cfg)
 
         def work():
             try:
-                if not self.entry.get("transcript"):
-                    _, self.entry["transcript"] = core.get_transcript(
-                        self.entry["url"], lambda *a, **k: None, token, cfg["use_whisper"])
+                if self.entry.get("transcript") is None:  # not stored: the captions are free, Whisper is not used
+                    try:
+                        _, self.entry["transcript"], _ = core.get_transcript(
+                            self.entry["url"], lambda *a, **k: None, token, use_whisper=False, need_speech=False)
+                    except core.UserError as e:
+                        log.info("No transcript to ask about (%s): using the summary", e.key)
                 answer, used = core.ask(self.entry, q, cfg, token)
+                if isinstance(answer, core.Partial):
+                    answer = f"{answer}\n{t('incomplete_answer')}"
                 result = (answer, t("answer_tokens", tokens=fmt(used)), used)
             except core.Cancelled:
                 return
@@ -907,7 +967,10 @@ class AskDialog(Dialog):
             self.append(q, answer)
             self.entry.setdefault("qa", []).append({"q": q, "a": answer})
             self.entry["tokens"] = self.entry.get("tokens", 0) + used
-            storage.upsert_history(self.entry)
+            try:
+                storage.upsert_history(self.entry)
+            except OSError:
+                self.status.config(text=t("answer_not_saved"), fg=ERROR)
 
     def close(self):
         if self.token:
@@ -938,6 +1001,8 @@ class App(tk.Tk):
         self.token = None  # CancelToken of the running job
         self.current = None  # history entry on screen
         self.shown_key = None  # pressing Resumir again on a video from history redoes it
+        self.job = None  # what the last unfinished summary already got (see work)
+        self.protocol("WM_DELETE_WINDOW", self.quit_app)
 
         pad = 24
         # header: brand on the left, navigation on the right
@@ -1040,7 +1105,8 @@ class App(tk.Tk):
             threading.Thread(target=self.keep_ytdlp_fresh, daemon=True).start()
         if self.cfg["check_updates"]:
             threading.Thread(target=self.look_for_update, daemon=True).start()
-        if not self.cfg["welcomed"]:
+        threading.Thread(target=self.check_files, daemon=True).start()
+        if not self.cfg["welcomed"] and not storage.config_unread():
             self.after(300, lambda: WelcomeDialog(self))
 
     def style(self):
@@ -1063,6 +1129,35 @@ class App(tk.Tk):
         s.configure("Vertical.TScrollbar", background=SCROLL, troughcolor=FIELD, bordercolor=FIELD,
                     lightcolor=SCROLL, darkcolor=SCROLL, arrowcolor=MUTED, gripcount=0)
         s.map("Vertical.TScrollbar", background=[("active", SCROLL_ACTIVE)])
+
+    def check_files(self):
+        """Clean what an earlier run left behind, and tell the user about unreadable or damaged files."""
+        core.clean_old_temps()
+        msg = t("settings_unreadable") if storage.config_unread() else ""
+        try:
+            storage.load_history()
+        except OSError:
+            msg = msg or t("history_unreadable")
+        if not msg and storage.damaged:
+            msg = t("file_damaged", name=storage.damaged[-1])
+        if msg:
+            self.set_status(msg)
+
+    def quit_app(self):
+        """Stop the work in progress and let it end its programs and delete its files, then close."""
+        if getattr(self, "closing", False):
+            return
+        self.closing = True
+        self.withdraw()
+        core.cancel_all()
+        self.quit_when_idle(time.monotonic() + 5)
+
+    def quit_when_idle(self, deadline):
+        if not core.idle() and time.monotonic() < deadline:
+            self.after(50, self.quit_when_idle, deadline)
+            return
+        core.force_stop()
+        self.destroy()
 
     # ----- small actions -----
 
@@ -1094,13 +1189,20 @@ class App(tk.Tk):
         if not it:
             return
         self.clipboard_clear()
-        self.clipboard_append(f"{it['title']}\n{it['channel']} · {it['duration']} · {it['url']}\n\n{it['summary']}")
+        note = t("incomplete") + "\n\n" if it.get("incomplete") else ""
+        self.clipboard_append(f"{it['title']}\n{it['channel']} · {it['duration']} · {it['url']}\n\n{note}{it['summary']}")
         self.set_status(t("copied"))
 
     def about(self):
         AboutDialog(self)
 
     def settings(self):
+        if storage.config_unread():  # they were locked before: try again before showing them
+            cfg = storage.load_config()
+            if storage.config_unread():
+                self.set_status(t("settings_unreadable"))
+                return
+            self.cfg.update(cfg)
         SettingsDialog(self)
 
     def history(self):
@@ -1125,13 +1227,20 @@ class App(tk.Tk):
             return
         md = path.lower().endswith(".md")
         lines = [("# " if md else "") + it["title"], "",
-                 f"{it['channel']} · {it['duration']} · {it['url']}", "", it["summary"]]
+                 f"{it['channel']} · {it['duration']} · {it['url']}", "",
+                 *([t("incomplete"), ""] if it.get("incomplete") else []), it["summary"]]
         if it.get("qa"):
             lines += ["", ("## " if md else "") + t("questions"), ""]
             for qa in it["qa"]:
                 lines += [("**" + qa["q"] + "**") if md else qa["q"], qa["a"], ""]
-        with open(path, "w", encoding="utf-8") as f:
-            f.write("\n".join(lines).rstrip() + "\n")
+        try:
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("\n".join(lines).rstrip() + "\n")
+        except OSError as e:
+            log.warning("Could not export: %s", e)
+            ChoiceDialog(self, t("export_failed"), t("export_failed_text", name=os.path.basename(path),
+                                                     detail=e.strerror or str(e)), [(t("export_again"), self.export)])
+            return
         self.set_status(t("exported", name=os.path.basename(path)))
 
     def keep_ytdlp_fresh(self):
@@ -1193,7 +1302,7 @@ class App(tk.Tk):
             log.exception("Could not start the installer")
             self.update_failed(t("err_update_start", detail=str(e)[:200]))
             return
-        self.after(400, self.destroy)  # the installer waits for the app to close, then reopens it
+        self.after(400, self.quit_app)  # the installer waits for the app to close, then reopens it
 
     # ----- summarizing -----
 
@@ -1212,6 +1321,8 @@ class App(tk.Tk):
         """Title, meta and the summary with its sections and bullets styled."""
         o = self.out
         o.delete("1.0", "end")
+        if it.get("incomplete"):
+            o.insert("end", t("incomplete") + "\n", "hint")
         if it.get("visual_hint") and it.get("mode", "normal") == "normal":
             o.insert("end", t("hint_visual") + "\n", "hint")
         o.insert("end", it["title"] + "\n", "title")
@@ -1282,72 +1393,109 @@ class App(tk.Tk):
         if not link or self.token:
             return
         key, mode = core.video_key(link), self.mode()
-        cached = next((it for it in storage.load_history() if it.get("key") == key), None)
+        try:
+            history = storage.load_history()
+        except OSError:  # unreadable now: summarize anyway
+            history = []
+        cached = next((it for it in history if it.get("key") == key), None)
         # already summarized: free, unless asked again. A Visual summary also serves Normal.
         if cached and self.shown_key != key and (mode == "normal" or cached.get("mode") == "visual"):
             self.show_entry(cached, t("already_saved"))
             return
-        missing = core.missing_setup(self.cfg)
-        if missing:
-            self.set_status(t(missing[0], **missing[1]))
-            SettingsDialog(self)
-            return
-        if not self.ensure_login(lambda: self.run(pre, force)):
-            return
+        # What an earlier attempt already got (transcript, frames, finished parts) is used again, so that
+        # trying again after an error does not repeat Whisper or pay twice.
+        if not self.job or self.job["key"] != key:
+            self.job = {"key": key, "pre": {}, "frames": None, "parts": {}}
+        if pre:
+            self.job["pre"][mode] = pre
         self.token = core.CancelToken()
-        self.out.delete("1.0", "end")
-        self.current = None
-        self.update_actions()
         self.suggest.pack_forget()
         self.busy(True)
-        threading.Thread(target=self.work, args=(link, key, self.length(), mode, pre, force, self.token),
+        self.status_cb("st_checking")
+        threading.Thread(target=self.work, args=(link, key, self.length(), mode, self.job, force, self.token),
                          daemon=True).start()
 
-    def ensure_login(self, then=None):
-        """With Claude Code or Codex, check it is signed in; if not, ask to sign in and carry on afterwards."""
-        backend = self.cfg["backend"]
-        if backend == "cli":
-            exe, kind = core.find_claude(self.cfg["claude_path"]), "claude"
-            signed_in = core.cli_logged_in(exe) if exe else None
-        elif backend == "codex":
-            exe, kind = core.find_codex(self.cfg.get("codex_path", "")), "codex"
-            signed_in = core.codex_logged_in(exe) if exe else None
+    @staticmethod
+    def login_state(cfg):
+        """(program, kind, signed in) for Claude Code or Codex. Slow: not for the interface thread."""
+        if cfg["backend"] == "cli":
+            exe = core.find_claude(cfg["claude_path"])
+            return exe, "claude", core.cli_logged_in(exe) if exe else None
+        if cfg["backend"] == "codex":
+            exe = core.find_codex(cfg.get("codex_path", ""))
+            return exe, "codex", core.codex_logged_in(exe) if exe else None
+        return None, "", True
+
+    def not_ready(self, token, missing=None, login=None, force=False):
+        """The AI is not set up or not signed in: open what solves it. What is on screen stays."""
+        if token is not self.token:
+            return
+        self.token = None
+        self.busy(False)
+        if missing:
+            self.status.config(text=t(missing[0], **missing[1]))
+            SettingsDialog(self)
         else:
-            return True
-        if signed_in is False:
-            self.set_status(t("err_cli_login" if kind == "claude" else "err_codex_login"))
-            LoginDialog(self, exe, on_done=then or self.run, kind=kind)
-            return False
-        return True
+            self.ask_login(*login, lambda: self.run(force=force))
+
+    def ask_login(self, exe, kind, then):
+        self.status.config(text=t("err_cli_login" if kind == "claude" else "err_codex_login"))
+        LoginDialog(self, exe, on_done=then, kind=kind)
+
+    def begin(self, token):
+        """The AI is ready: clear the screen for the new summary."""
+        if token is self.token:
+            self.out.delete("1.0", "end")
+            self.current = None
+            self.update_actions()
 
     def cancel(self):
         if self.token:
             self.token.cancel()
             self.token = None
             self.busy(False)
-            self.show_empty()
+            if not self.current:
+                self.show_empty()
             self.status.config(text=t("cancelled"))
 
-    def work(self, link, key, length, mode, pre, force, token):
+    def work(self, link, key, length, mode, job, force, token):
         t0 = time.time()
         cfg = dict(self.cfg)
         visual = mode == "visual"
+        login = None
         try:
-            info, text, segments = pre or core.get_transcript(link, self.status_cb, token, cfg["use_whisper"],
-                                                              need_speech=not visual)
-            if not visual and not force and core.speech_is_sparse(text, info.get("duration")):
-                self.after(0, self.offer_visual, token, (info, text, segments))
+            missing = core.missing_setup(cfg)
+            if missing:
+                self.after(0, lambda: self.not_ready(token, missing=missing))
                 return
-            frames = core.get_frames(link, info.get("duration"), self.status_cb, token) if visual else None
+            exe, kind, signed_in = self.login_state(cfg)
+            token.check()
+            if signed_in is False:
+                self.after(0, lambda: self.not_ready(token, login=(exe, kind), force=force))
+                return
+            self.after(0, self.begin, token)
+            pre = job["pre"].get(mode) or next((p for p in job["pre"].values() if len(p[1]) >= 200), None)
+            if not pre:
+                pre = core.get_transcript(link, self.status_cb, token, cfg["use_whisper"], need_speech=not visual)
+                job["pre"][mode] = pre
+            info, text, segments = pre
+            if not visual and not force and core.speech_is_sparse(text, info.get("duration")):
+                self.after(0, self.offer_visual, token, pre)
+                return
+            if visual and job["frames"] is None:
+                job["frames"] = core.get_frames(link, info.get("duration"), self.status_cb, token)
+            frames = job["frames"] if visual else None
             summary, tokens = core.summarize(info, text, cfg, length, token, self.status_cb,
-                                             frames=frames, segments=segments)
+                                             frames=frames, segments=segments, done=job["parts"])
             summary, hint = (summary, False) if visual else core.split_visual_hint(summary)
             saved = core.estimated_savings(cfg["backend"])
             entry = {"key": key, "url": link, "title": info.get("title") or "",
                      "channel": info.get("channel") or info.get("uploader") or "",
                      "duration": info.get("duration_string") or "", "date": time.strftime("%d/%m/%Y %H:%M"),
                      "model": core.model_label(cfg), "provider": cfg["backend"], "length": length, "mode": mode, "visual_hint": hint,
-                     "tokens": tokens, "saved": saved, "summary": summary, "transcript": text, "qa": []}
+                     "tokens": tokens, "saved": saved, "summary": str(summary), "transcript": text, "qa": []}
+            if isinstance(summary, core.Partial):
+                entry["incomplete"] = True
             secs = f"{time.time() - t0:.0f}"
             name = ("done_visual" if visual else "done") + ("" if saved else "_plain")
             msg = t(name, secs=secs, tokens=fmt(tokens), frames=len(frames or ()), saved=fmt(saved))
@@ -1356,11 +1504,11 @@ class App(tk.Tk):
             return
         except Exception as e:
             result = (None, error_text(e), t("failed"))
-            if isinstance(e, core.UserError) and e.key in ("err_cli_login", "err_codex_login"):
-                self.after(0, lambda: self.token is token and self.after_idle(self.ensure_login))
+            if isinstance(e, core.UserError) and e.key in ("err_cli_login", "err_codex_login") and exe:
+                login = exe, kind
             if isinstance(e, core.UserError) and e.key == "err_no_captions":
                 self.after(0, lambda: self.after_idle(self.show_suggest))
-        self.after(0, self.done, token, *result)
+        self.after(0, self.done, token, *result, login)
 
     def offer_visual(self, token, pre):
         """The video has almost no speech: ask before spending tokens on a thin summary."""
@@ -1373,17 +1521,37 @@ class App(tk.Tk):
                      [(t("sparse_visual"), lambda: (self.set_mode("visual"), self.run(pre=pre))),
                       (t("sparse_normal"), lambda: self.run(pre=pre, force=True))])
 
-    def done(self, token, entry, error, msg):
+    def done(self, token, entry, error, msg, login=None):
         if token is not self.token:  # cancelled meanwhile
             return
         self.token = None
         self.busy(False)
         if entry:
-            storage.upsert_history(entry)
-            self.show_entry(entry, msg)
+            self.job = None
+            self.show_entry(entry, msg)  # on screen first: whatever happens when saving, it is not lost
+            self.save_entry(entry, msg)
         else:
+            self.current = None
+            self.update_actions()
             self.show_text(error)
             self.status.config(text=msg)
+            if login:
+                self.ask_login(*login, self.run)
+
+    SAVE_TRIES, SAVE_PAUSE = 5, 1500  # ms
+
+    def save_entry(self, entry, msg, tries=SAVE_TRIES):
+        """Save a summary to the history, trying again for a few seconds if the file is locked."""
+        try:
+            storage.upsert_history(entry)
+            text = msg if tries < self.SAVE_TRIES else None
+        except OSError:
+            text = t("save_retrying") if tries > 1 else t("save_failed")
+            if tries > 1:
+                self.after(self.SAVE_PAUSE, self.save_entry, entry, msg, tries - 1)
+        if text and self.current is entry:
+            self.status.config(text=text)
+
 
 _instance_lock = None  # keeps the single-instance mutex alive while the app runs
 
