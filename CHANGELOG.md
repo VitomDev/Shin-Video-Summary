@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Changed
+- New logo: three lines that narrow and fall into a drop, a long video distilled into what matters.
+
 ### Added
 - **Update now**: when a new version is out, the Windows app downloads the installer from the GitHub release, checks its size and SHA-256, installs it and opens again. Settings and history are kept. From source or on macOS, the link opens the release page.
 
