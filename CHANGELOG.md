@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.5.0 — 2026-12-23
 
 ### Removed
 - macOS support and its build script: like the other Vitool Box apps, Shin Video Summary is only for Windows.
