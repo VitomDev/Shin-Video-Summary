@@ -1,5 +1,6 @@
 """Settings, history, secrets and logging. Everything stays on this computer."""
 import base64
+import glob
 import json
 import locale
 import logging
@@ -54,14 +55,15 @@ LEGACY_NAMES = ("Destil Video", "Resumidor")  # former names of the app, newest 
 
 
 def migrate_legacy():
-    """Copy settings and history from the app's former names, once (the newest one that has them)."""
+    """Copy settings and history from the app's former names, once (the newest one that has them). Not when
+    the file is missing because it was damaged and set aside: the old copy would pass for the current one."""
     if not IS_WIN:
         return
     for old_name in LEGACY_NAMES:
         old = os.path.join(os.environ.get("APPDATA", ""), old_name)
         for name in ("config.json", "history.json"):
             src, dst = os.path.join(old, name), os.path.join(data_dir(), name)
-            if os.path.isfile(src) and not os.path.exists(dst):
+            if os.path.isfile(src) and not os.path.exists(dst) and not glob.glob(glob.escape(dst) + "*.bad"):
                 shutil.copyfile(src, dst)
                 log.info("Migrated %s from %s", name, old_name)
 
