@@ -1348,7 +1348,8 @@ def call_codex(system, content, codex, model, token):
             else:
                 parts.append(b.get("text", ""))
         cmd = [codex, "exec", "--json", "--skip-git-repo-check", "--ephemeral", "--ignore-user-config",
-               "--ignore-rules", "--sandbox", "read-only", "--color", "never", "-C", tmp]
+               "--ignore-rules", "--sandbox", "read-only", "--color", "never", "-C", tmp,
+               "-c", "features.shell_tool=false", "-c", "web_search=disabled"]
         if model:
             cmd += ["-m", model]
         for path in images:
