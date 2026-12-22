@@ -5,7 +5,8 @@
 Destil Video is now **Shin Video Summary** (*shin*, 芯: the core, what matters) and joins Vitool Box. Settings and history are copied over on first launch; uninstall Destil Video afterwards.
 
 ### Added
-- yt-dlp keeps itself up to date: once a day the app downloads the newest yt-dlp and yt-dlp-ejs from PyPI, checks their SHA-256 and uses them from the next video, so it keeps working when YouTube changes without waiting for a new Destil Video release.
+- Choose your AI in Settings: besides Claude, your ChatGPT account (through Codex), an API key from OpenAI, Google Gemini, Mistral, DeepSeek, xAI Grok, Groq or OpenRouter, a local model with Ollama or LM Studio, or any other OpenAI-compatible server. With no model chosen, the app uses the provider's newest small model; **Show models** lists the rest.
+- yt-dlp keeps itself up to date: once a day the app downloads the newest yt-dlp and yt-dlp-ejs from PyPI, checks their SHA-256 and uses them from the next video, so it keeps working when YouTube changes without waiting for a new release.
 - Light or dark like Windows.
 - Only one window: opening the app again brings the open one to the front.
 - `vitool.json`, so Vitool Box can list, install and update the app.

@@ -359,6 +359,77 @@ class YtdlpUpdateTest(unittest.TestCase):
         self.assertEqual(core.sys.path, self.path_before)
 
 
+class ProvidersTest(unittest.TestCase):
+    def cfg(self, **kw):
+        base = {"backend": "openai", "keys": {"openai": "k"}, "models": {}, "base_url": "", "model": "haiku",
+                "summary_lang": "app", "ui_lang": "en"}
+        base.update(kw)
+        return base
+
+    def tearDown(self):
+        core._auto_models.clear()
+
+    def test_pick_model_prefers_the_newest_small_stable_model(self):
+        ids = ["gpt-5", "gpt-5-mini", "gpt-5.4-mini", "gpt-5.4-mini-2026-03-01", "text-embedding-3-small",
+               "gpt-5.4-mini-tts", "gpt-6-preview-mini"]
+        self.assertEqual(core.pick_model(ids), "gpt-5.4-mini")
+        self.assertEqual(core.pick_model(["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.5-pro"]),
+                         "gemini-3.5-flash")
+        self.assertEqual(core.pick_model(["llama3.2:latest"]), "llama3.2:latest")
+        self.assertEqual(core.pick_model([]), "")
+
+    def test_missing_setup(self):
+        self.assertIsNone(core.missing_setup(self.cfg()))
+        self.assertEqual(core.missing_setup(self.cfg(keys={}))[0], "err_ai_no_key")
+        self.assertIsNone(core.missing_setup(self.cfg(backend="ollama", keys={})))
+        self.assertEqual(core.missing_setup(self.cfg(backend="custom"))[0], "err_no_url")
+        self.assertIsNone(core.missing_setup(self.cfg(backend="custom", base_url="http://localhost:8000/v1")))
+        with mock.patch.object(core, "find_codex", return_value=None):
+            self.assertEqual(core.missing_setup(self.cfg(backend="codex"))[0], "err_no_codex")
+
+    def test_savings_only_for_claude(self):
+        self.assertEqual(core.estimated_savings("openai"), 0)
+        self.assertEqual(core.estimated_savings("codex"), 0)
+
+    def test_frames_become_openai_image_parts(self):
+        blocks = [{"type": "text", "text": "hi"},
+                  {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": "QUJD"}}]
+        self.assertEqual(core._openai_content(blocks),
+                         [{"type": "text", "text": "hi"},
+                          {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64,QUJD"}}])
+
+    def test_call_openai_chooses_a_model_and_counts_tokens(self):
+        calls = []
+
+        def fake(cfg, path, body=None, timeout=600):
+            calls.append((path, body))
+            if path == "/models":
+                return {"data": [{"id": "models/gemini-3.5-flash"}, {"id": "models/gemini-3.5-pro"}]}
+            return {"choices": [{"message": {"content": "<think>x</think> Summary"}}],
+                    "usage": {"prompt_tokens": 100, "completion_tokens": 20}}
+
+        with mock.patch.object(core, "_openai_request", side_effect=fake):
+            text, used = core.call_ai("sys", "content", self.cfg(backend="gemini", keys={"gemini": "k"}),
+                                      core.CancelToken())
+        self.assertEqual((text, used), ("Summary", 120))
+        self.assertEqual(calls[1][1]["model"], "gemini-3.5-flash")
+        self.assertEqual(calls[1][1]["messages"][0], {"role": "system", "content": "sys"})
+
+    def test_bad_model_name_is_refused(self):
+        with self.assertRaises(core.UserError):
+            core.resolve_model(self.cfg(models={"openai": "gpt; rm -rf"}))
+
+    def test_parse_codex_output(self):
+        out = "\n".join([
+            '{"type":"thread.started"}',
+            '{"type":"item.completed","item":{"type":"error","message":"minor","severity":"warning"}}',
+            '{"type":"item.completed","item":{"type":"agent_message","text":" Paris. "}}',
+            '{"type":"turn.completed","usage":{"input_tokens":12000,"output_tokens":5}}'])
+        self.assertEqual(core.parse_codex_output(out), ("Paris.", 12005, ""))
+        failed = '{"type":"turn.failed","error":{"message":"401 Unauthorized"}}'
+        self.assertEqual(core.parse_codex_output(failed)[2], "401 Unauthorized")
+
+
 class UpdateTest(unittest.TestCase):
     PAYLOAD = b"fake installer " * 1000
 

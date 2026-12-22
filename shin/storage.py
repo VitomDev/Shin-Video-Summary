@@ -94,19 +94,19 @@ def secrets_are_encrypted():
     return IS_WIN or IS_MAC
 
 
-def store_secret(value):
+def store_secret(value, name="api_key"):
     if not value:
         return ""
     if IS_WIN:
         return "dpapi:" + base64.b64encode(_dpapi(value.encode(), True)).decode()
     if IS_MAC:
         import keyring
-        keyring.set_password(APP_NAME, "api_key", value)
+        keyring.set_password(APP_NAME, name, value)
         return "keychain:"
     return "plain:" + value
 
 
-def read_secret(stored):
+def read_secret(stored, name="api_key"):
     try:
         if not stored:
             return ""
@@ -114,7 +114,7 @@ def read_secret(stored):
             return _dpapi(base64.b64decode(stored[6:]), False).decode()
         if stored.startswith("keychain:"):
             import keyring
-            return keyring.get_password(APP_NAME, "api_key") or ""
+            return keyring.get_password(APP_NAME, name) or ""
         if stored.startswith("plain:"):
             return stored[6:]
         return _dpapi(base64.b64decode(stored), False).decode()  # format used up to 1.2.0
@@ -140,6 +140,8 @@ def system_language():
 
 DEFAULTS = {
     "backend": "cli", "model": "haiku", "claude_path": "", "api_key": "",
+    # Other AI providers: their keys and chosen models by provider, a custom server's address, Codex's path.
+    "keys": {}, "models": {}, "base_url": "", "codex_path": "",
     "ui_lang": "", "summary_lang": "app", "length": "normal",
     "use_whisper": True, "check_updates": True, "welcomed": False,
 }
@@ -153,6 +155,10 @@ def load_config():
     except (OSError, ValueError):
         pass
     cfg["api_key"] = read_secret(cfg.get("api_key", ""))
+    keys = cfg.get("keys") if isinstance(cfg.get("keys"), dict) else {}
+    cfg["keys"] = {k: read_secret(v, "key_" + k) for k, v in keys.items() if v}
+    if not isinstance(cfg.get("models"), dict):
+        cfg["models"] = {}
     if cfg["model"] not in ("haiku", "sonnet", "opus"):  # labels used up to 1.2.0
         cfg["model"] = next((m for m in ("sonnet", "opus") if m in str(cfg["model"]).lower()), "haiku")
     if cfg["ui_lang"] not in ("es", "en"):
@@ -163,6 +169,7 @@ def load_config():
 def save_config(cfg):
     data = dict(cfg)
     data["api_key"] = store_secret(cfg.get("api_key", ""))
+    data["keys"] = {k: store_secret(v, "key_" + k) for k, v in (cfg.get("keys") or {}).items() if v}
     _write_json(config_file(), data)
 
 

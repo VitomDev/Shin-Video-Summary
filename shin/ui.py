@@ -87,6 +87,10 @@ def open_path(path):
         subprocess.Popen(["open" if IS_MAC else "xdg-open", path])
 
 
+def short_path(path):
+    return path[:22] + "…" + path[-36:] if path and len(path) > 60 else path
+
+
 def error_text(exc):
     if isinstance(exc, core.UserError):
         return t(exc.key, **exc.kw)
@@ -256,21 +260,25 @@ class ChoiceDialog(Dialog):
 
 
 class LoginDialog(Dialog):
-    """Asks to sign in to Claude, runs `claude auth login` in the background and calls on_done() once signed in."""
+    """Asks to sign in to Claude (`claude auth login`) or ChatGPT (`codex login`), waits in the background
+    and calls on_done() once signed in."""
 
-    def __init__(self, app, claude, on_done=None, parent=None):
-        super().__init__(parent or app, t("login_title"))
-        self.app, self.claude, self.on_done = app, claude, on_done
+    def __init__(self, app, exe, on_done=None, parent=None, kind="claude"):
+        title = t("login_title" if kind == "claude" else "codex_login_title")
+        super().__init__(parent or app, title)
+        self.app, self.exe, self.kind, self.on_done = app, exe, kind, on_done
         self.login, self.token = None, core.CancelToken()
-        self.label(self, t("login_title"), font=HEAD).pack(anchor="w")
-        self.label(self, t("login_intro"), font=(FAMILY, 10), wraplength=440).pack(anchor="w", pady=(8, 0))
+        self.label(self, title, font=HEAD).pack(anchor="w")
+        self.label(self, t("login_intro" if kind == "claude" else "codex_login_intro"), font=(FAMILY, 10),
+                   wraplength=440).pack(anchor="w", pady=(8, 0))
         self.msg = self.label(self, "", fg=MUTED, font=SMALL, wraplength=440)
         self.msg.pack(anchor="w", pady=(10, 0))
         self.fallback = tk.Frame(self, bg=BG)  # shown only if Claude Code reports a sign-in page
         self.link(self.fallback, t("login_open"), lambda: webbrowser.open(self.login.url)).pack(anchor="w")
-        self.label(self.fallback, t("login_code"), font=SMALL).pack(anchor="w", pady=(8, 2))
         code_row = tk.Frame(self.fallback, bg=BG)
-        code_row.pack(fill="x")
+        if kind == "claude":  # Claude Code may show a code to paste back; Codex finishes in the browser
+            self.label(self.fallback, t("login_code"), font=SMALL).pack(anchor="w", pady=(8, 2))
+            code_row.pack(fill="x")
         self.code = tk.Entry(code_row, bg=FIELD, fg=FG, insertbackground=FG, relief="flat", font=(FAMILY, 10))
         self.code.pack(side="left", fill="x", expand=True, ipady=4)
         self.code.bind("<Return>", lambda e: self.send_code())
@@ -290,7 +298,7 @@ class LoginDialog(Dialog):
         self.btn.config(state="disabled")
         self.msg.config(text=t("login_waiting"), fg=MUTED)
         self.token = core.CancelToken()
-        self.login = core.CliLogin(self.claude)
+        self.login = core.CliLogin(self.exe) if self.kind == "claude" else core.CodexLogin(self.exe)
         try:
             self.login.start()
         except OSError as e:
@@ -341,13 +349,28 @@ class LoginDialog(Dialog):
         self.destroy()
 
 
+def backend_label(backend):
+    if backend in ("cli", "api", "codex", "custom"):
+        return t("backend_" + backend)
+    name = core.provider_name(backend)
+    return t("backend_local", name=name) if backend in core.LOCAL_PROVIDERS else t("backend_key", name=name)
+
+
+CODEX_DOWNLOAD = "https://developers.openai.com/codex"
+
+
 class SettingsDialog(Dialog):
     def __init__(self, app):
         super().__init__(app, t("settings"))
         self.app, cfg = app, app.cfg
-        self.backend = tk.StringVar(value=cfg["backend"])
+        self.current = cfg["backend"] if cfg["backend"] in core.BACKENDS else "cli"
+        self.keys, self.models = dict(cfg.get("keys") or {}), dict(cfg.get("models") or {})
         self.path = tk.StringVar(value=cfg["claude_path"])
+        self.codex_path = tk.StringVar(value=cfg.get("codex_path", ""))
         self.key = tk.StringVar(value=cfg["api_key"])
+        self.other_key = tk.StringVar()
+        self.url = tk.StringVar(value=cfg.get("base_url", ""))
+        self.free_model = tk.StringVar()
         self.whisper = tk.BooleanVar(value=cfg["use_whisper"])
         self.updates = tk.BooleanVar(value=cfg["check_updates"])
         g = tk.Frame(self, bg=BG)
@@ -355,42 +378,40 @@ class SettingsDialog(Dialog):
         r = 0
 
         self.label(g, t("connection"), font=HEAD).grid(row=r, column=0, columnspan=3, sticky="w"); r += 1
-        opts = dict(bg=BG, fg=FG, selectcolor=FIELD, activebackground=BG, activeforeground=FG, font=FONT,
-                    anchor="w", command=self.refresh, highlightthickness=0)
-        tk.Radiobutton(g, text=t("backend_cli"), variable=self.backend, value="cli", **opts).grid(
-            row=r, column=0, columnspan=3, sticky="w", pady=(8, 0)); r += 1
-        self.path_entry = self.entry(g, self.path, r)
-        self.browse = flat_button(g, t("browse"), self.pick_exe)
-        self.browse.grid(row=r, column=2, padx=(6, 0)); r += 1
-        self.detected = self.label(g, "", fg=MUTED, font=SMALL)
-        self.detected.grid(row=r, column=0, columnspan=3, sticky="w", padx=(24, 0)); r += 1
-        account_row = tk.Frame(g, bg=BG)
-        account_row.grid(row=r, column=0, columnspan=3, sticky="w", padx=(24, 0)); r += 1
-        self.account = self.label(account_row, "", fg=MUTED, font=SMALL)
-        self.account.pack(side="left")
-        self.login_btn = flat_button(account_row, t("login_button"), self.sign_in)
-        tk.Radiobutton(g, text=t("backend_api"), variable=self.backend, value="api", **opts).grid(
-            row=r, column=0, columnspan=3, sticky="w", pady=(10, 0)); r += 1
-        self.key_entry = self.entry(g, self.key, r, show="•")
-        self.get_key = flat_button(g, t("get_key"), lambda: webbrowser.open("https://console.anthropic.com/settings/keys"))
-        self.get_key.grid(row=r, column=2, padx=(6, 0)); r += 1
-        self.label(g, t("key_safe") if storage.secrets_are_encrypted() else t("key_plain"), fg=MUTED,
-                   font=SMALL).grid(row=r, column=0, columnspan=3, sticky="w", padx=(24, 0)); r += 1
+        pick = tk.Frame(g, bg=BG)
+        pick.grid(row=r, column=0, columnspan=3, sticky="w", padx=(24, 0), pady=(8, 0)); r += 1
+        self.label(pick, t("provider"), font=(FAMILY, 10)).pack(side="left")
+        self.backend_box, self.backend = combo(pick, [(b, backend_label(b)) for b in core.BACKENDS], self.current)
+        self.backend_box.pack(side="left", padx=(12, 0))
+        self.backend_box.bind("<<ComboboxSelected>>", lambda e: self.switch())
+
+        self.panel_row = r; r += 1
+        self.panels = {"cli": self.claude_panel(g), "api": self.claude_key_panel(g), "codex": self.codex_panel(g),
+                       "other": self.other_panel(g)}
+
+        model_row = tk.Frame(g, bg=BG)
+        model_row.grid(row=r, column=0, columnspan=3, sticky="w", padx=(24, 0), pady=(10, 0)); r += 1
+        self.label(model_row, t("model"), font=(FAMILY, 10)).pack(side="left")
+        self.claude_model_box, self.claude_model = combo(model_row, [(k, t("model_" + k)) for k in core.MODELS],
+                                                         cfg["model"])
+        self.free_model_box = ttk.Combobox(model_row, textvariable=self.free_model, width=34)
+        self.load_models_btn = flat_button(model_row, t("load_models"), self.load_models)
+        self.model_note = self.label(g, "", fg=MUTED, font=SMALL, wraplength=470)
+        self.model_note.grid(row=r, column=0, columnspan=3, sticky="w", padx=(24, 0)); r += 1
+
         test_row = tk.Frame(g, bg=BG)
         test_row.grid(row=r, column=0, columnspan=3, sticky="w", padx=(18, 0), pady=(8, 0)); r += 1
         flat_button(test_row, t("test_connection"), self.test).pack(side="left")
-        self.test_result = self.label(test_row, "", fg=MUTED, font=SMALL)
+        self.test_result = self.label(test_row, "", fg=MUTED, font=SMALL, wraplength=380)
         self.test_result.pack(side="left", padx=(6, 0))
 
         self.label(g, t("summary"), font=HEAD).grid(row=r, column=0, columnspan=3, sticky="w", pady=(16, 6)); r += 1
         grid = tk.Frame(g, bg=BG)
         grid.grid(row=r, column=0, columnspan=3, sticky="w", padx=(24, 0)); r += 1
-        self.model_box, self.model = combo(grid, [(k, t("model_" + k)) for k in core.MODELS], cfg["model"])
         self.length_box, self.length = combo(grid, [(k, t("length_" + k)) for k in core.LENGTHS], cfg["length"])
         langs = [("app", t("lang_app")), ("video", t("lang_video"))] + [(k, t("lang_" + k)) for k in core.LANGUAGE_NAMES]
         self.slang_box, self.slang = combo(grid, langs, cfg["summary_lang"])
-        for i, (text, box) in enumerate(((t("model"), self.model_box), (t("length"), self.length_box),
-                                         (t("summary_lang"), self.slang_box))):
+        for i, (text, box) in enumerate(((t("length"), self.length_box), (t("summary_lang"), self.slang_box))):
             self.label(grid, text, font=(FAMILY, 10)).grid(row=i, column=0, sticky="w", pady=3)
             box.grid(row=i, column=1, sticky="w", padx=(12, 0), pady=3)
 
@@ -414,8 +435,67 @@ class SettingsDialog(Dialog):
         row.pack(fill="x", pady=(18, 0))
         flat_button(row, t("save"), self.save, primary=True).pack(side="right", ipady=2)
         flat_button(row, t("cancel"), self.destroy).pack(side="right", padx=(0, 6))
-        self.refresh()
+        self.load_backend(self.current)
         self.show()
+
+    # ----- one panel per kind of connection -----
+
+    def panel(self, parent):
+        f = tk.Frame(parent, bg=BG)
+        f.columnconfigure(0, weight=1)
+        return f
+
+    def claude_panel(self, parent):
+        f = self.panel(parent)
+        self.path_entry = self.entry(f, self.path, 0)
+        flat_button(f, t("browse"), lambda: self.pick_exe(self.path, "claude")).grid(row=0, column=2, padx=(6, 0))
+        self.detected = self.label(f, "", fg=MUTED, font=SMALL)
+        self.detected.grid(row=1, column=0, columnspan=3, sticky="w", padx=(24, 0))
+        account_row = tk.Frame(f, bg=BG)
+        account_row.grid(row=2, column=0, columnspan=3, sticky="w", padx=(24, 0))
+        self.account = self.label(account_row, "", fg=MUTED, font=SMALL)
+        self.account.pack(side="left")
+        self.login_btn = flat_button(account_row, t("login_button"), lambda: self.sign_in("claude"))
+        return f
+
+    def claude_key_panel(self, parent):
+        f = self.panel(parent)
+        self.entry(f, self.key, 0, show="•")
+        flat_button(f, t("get_key"), lambda: webbrowser.open("https://console.anthropic.com/settings/keys")).grid(
+            row=0, column=2, padx=(6, 0))
+        self.label(f, t("key_safe") if storage.secrets_are_encrypted() else t("key_plain"), fg=MUTED,
+                   font=SMALL).grid(row=1, column=0, columnspan=3, sticky="w", padx=(24, 0))
+        return f
+
+    def codex_panel(self, parent):
+        f = self.panel(parent)
+        self.label(f, t("codex_intro"), fg=MUTED, font=SMALL, wraplength=470).grid(
+            row=0, column=0, columnspan=3, sticky="w", padx=(24, 0), pady=(0, 2))
+        self.entry(f, self.codex_path, 1)
+        flat_button(f, t("browse"), lambda: self.pick_exe(self.codex_path, "codex")).grid(row=1, column=2, padx=(6, 0))
+        self.codex_detected = self.label(f, "", fg=MUTED, font=SMALL)
+        self.codex_detected.grid(row=2, column=0, columnspan=3, sticky="w", padx=(24, 0))
+        account_row = tk.Frame(f, bg=BG)
+        account_row.grid(row=3, column=0, columnspan=3, sticky="w", padx=(24, 0))
+        self.codex_account = self.label(account_row, "", fg=MUTED, font=SMALL)
+        self.codex_account.pack(side="left")
+        self.codex_login_btn = flat_button(account_row, t("login_button"), lambda: self.sign_in("codex"))
+        self.codex_get = flat_button(account_row, t("get_codex"), lambda: webbrowser.open(CODEX_DOWNLOAD))
+        return f
+
+    def other_panel(self, parent):
+        f = self.panel(parent)
+        self.url_label = self.label(f, t("server_url"), font=SMALL)
+        self.url_label.grid(row=0, column=0, columnspan=3, sticky="w", padx=(24, 0), pady=(2, 0))
+        self.url_entry = self.entry(f, self.url, 1)
+        self.key_label = self.label(f, t("api_key"), font=SMALL)
+        self.key_label.grid(row=2, column=0, columnspan=3, sticky="w", padx=(24, 0), pady=(6, 0))
+        self.other_key_entry = self.entry(f, self.other_key, 3, show="•")
+        self.other_get = flat_button(f, t("get_key"), lambda: webbrowser.open(core.PROVIDERS[self.current][3]))
+        self.other_get.grid(row=3, column=2, padx=(6, 0))
+        self.other_note = self.label(f, "", fg=MUTED, font=SMALL, wraplength=470)
+        self.other_note.grid(row=4, column=0, columnspan=3, sticky="w", padx=(24, 0))
+        return f
 
     def entry(self, parent, var, row, **kw):
         e = tk.Entry(parent, textvariable=var, bg=FIELD, fg=FG, insertbackground=FG, relief="flat",
@@ -423,24 +503,80 @@ class SettingsDialog(Dialog):
         e.grid(row=row, column=0, columnspan=2, sticky="we", padx=(24, 0), pady=(4, 0), ipady=4)
         return e
 
-    def pick_exe(self):
-        types = [("claude", "claude.exe claude.cmd")] if IS_WIN else [("claude", "claude")]
-        f = filedialog.askopenfilename(parent=self, title=t("pick_claude"), filetypes=types)
+    def pick_exe(self, var, name):
+        types = [(name, f"{name}.exe {name}.cmd")] if IS_WIN else [(name, name)]
+        f = filedialog.askopenfilename(parent=self, title=t("pick_exe", name=name), filetypes=types)
         if f:
-            self.path.set(f)
+            var.set(f)
             self.refresh()
 
+    # ----- switching between connections -----
+
+    def store_current(self):
+        """Keep what was typed for the connection on screen before showing another one."""
+        b = self.current
+        if b in core.PROVIDERS:
+            self.keys[b] = self.other_key.get().strip()
+        if b not in core.CLAUDE_BACKENDS:
+            self.models[b] = self.free_model.get().strip()
+
+    def switch(self):
+        self.store_current()
+        self.load_backend(self.backend())
+
+    def load_backend(self, b):
+        self.current = b
+        self.backend_box.set(backend_label(b))
+        kind = b if b in ("cli", "api", "codex") else "other"
+        for name, p in self.panels.items():
+            if name == kind:
+                p.grid(row=self.panel_row, column=0, columnspan=3, sticky="we", pady=(6, 0))
+            else:
+                p.grid_remove()
+        claude = b in core.CLAUDE_BACKENDS
+        if claude:
+            self.free_model_box.pack_forget()
+            self.load_models_btn.pack_forget()
+            self.claude_model_box.pack(side="left", padx=(12, 0))
+            self.model_note.config(text="")
+        else:
+            self.claude_model_box.pack_forget()
+            self.free_model.set(self.models.get(b, ""))
+            self.free_model_box.config(values=[])
+            self.free_model_box.pack(side="left", padx=(12, 0))
+            if b != "codex":
+                self.load_models_btn.pack(side="left", padx=(6, 0))
+            else:
+                self.load_models_btn.pack_forget()
+            self.model_note.config(text=t("model_note_codex" if b == "codex" else "model_note"))
+        if kind == "other":
+            custom, local = b == "custom", b in core.LOCAL_PROVIDERS
+            for w in (self.url_label, self.url_entry):
+                w.grid() if custom else w.grid_remove()
+            self.other_key.set(self.keys.get(b, ""))
+            for w in (self.key_label, self.other_key_entry):
+                w.grid_remove() if local else w.grid()
+            self.other_get.config(text=t("get_app" if local else "get_key"))
+            if custom:
+                self.other_get.grid_remove()
+            else:  # local apps have no key: the download button goes next to the note
+                self.other_get.grid(row=4 if local else 3, column=2, padx=(6, 0))
+            note = (t("local_note", name=core.provider_name(b)) if local else t("custom_note") if custom
+                    else t("key_safe") if storage.secrets_are_encrypted() else t("key_plain"))
+            self.other_note.config(text=note)
+            self.other_note.grid(columnspan=2 if local else 3)
+        self.test_result.config(text="")
+        self.refresh()
+
     def refresh(self):
-        cli = self.backend.get() == "cli"
-        for w in (self.path_entry, self.browse):
-            w.config(state="normal" if cli else "disabled")
-        for w in (self.key_entry, self.get_key):
-            w.config(state="disabled" if cli else "normal")
-        found = core.find_claude(self.path.get().strip())
-        if found and len(found) > 60:
-            found = found[:22] + "…" + found[-36:]
-        self.detected.config(text=t("detected", path=found) if found else t("not_found"))
-        self.show_account()
+        if self.current == "cli":
+            found = core.find_claude(self.path.get().strip())
+            self.detected.config(text=t("detected", path=short_path(found)) if found else t("not_found"))
+            self.show_account()
+        elif self.current == "codex":
+            found = core.find_codex(self.codex_path.get().strip())
+            self.codex_detected.config(text=t("detected", path=short_path(found)) if found else t("codex_not_found"))
+            self.show_codex_account(found)
 
     def show_account(self):
         claude = core.find_claude(self.path.get().strip())
@@ -455,22 +591,64 @@ class SettingsDialog(Dialog):
         else:
             self.account.config(text=t("account_out"), fg=ERROR)
             self.login_btn.pack(side="left", padx=(8, 0))
-            self.login_btn.config(state="normal" if self.backend.get() == "cli" else "disabled")
 
-    def sign_in(self):
-        claude = core.find_claude(self.path.get().strip())
-        if claude:
-            LoginDialog(self.app, claude, on_done=self.after_login, parent=self)
+    def show_codex_account(self, codex):
+        self.codex_login_btn.pack_forget()
+        self.codex_get.pack_forget()
+        if not codex:
+            self.codex_account.config(text="")
+            self.codex_get.pack(side="left")
+            return
+        state = core.codex_logged_in(codex)
+        if state:
+            self.codex_account.config(text=t("codex_signed_in"), fg=SUCCESS)
+        elif state is False:
+            self.codex_account.config(text=t("account_out"), fg=ERROR)
+            self.codex_login_btn.pack(side="left", padx=(8, 0))
+        else:
+            self.codex_account.config(text="")
+
+    def sign_in(self, kind):
+        exe = core.find_claude(self.path.get().strip()) if kind == "claude" else \
+            core.find_codex(self.codex_path.get().strip())
+        if exe:
+            LoginDialog(self.app, exe, on_done=self.after_login, parent=self, kind=kind)
 
     def after_login(self):
         if self.winfo_exists():
-            self.show_account()
+            self.refresh()
             self.grab_set()
 
+    def load_models(self):
+        cfg = dict(self.app.cfg, **self.values())
+        self.test_result.config(text=t("loading_models"), fg=MUTED)
+
+        def work():
+            try:
+                ids = core.list_models(cfg)
+                msg, color = t("models_found", n=len(ids)), SUCCESS
+            except Exception as e:
+                ids, msg, color = [], error_text(e), ERROR
+            self.after(0, lambda: self.winfo_exists() and self.show_models(cfg["backend"], ids, msg, color))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def show_models(self, backend, ids, msg, color):
+        self.test_result.config(text=msg, fg=color)
+        if backend != self.current or not ids:
+            return
+        self.free_model_box.config(values=ids)
+        if not self.free_model.get().strip():
+            self.free_model.set(core.pick_model(ids))
+
     def values(self):
-        return dict(backend=self.backend.get(), model=self.model(), claude_path=self.path.get().strip(),
-                    api_key=self.key.get().strip(), length=self.length(), summary_lang=self.slang(),
+        self.store_current()
+        return dict(backend=self.current, model=self.claude_model(), claude_path=self.path.get().strip(),
+                    api_key=self.key.get().strip(), keys={k: v for k, v in self.keys.items() if v},
+                    models={k: v for k, v in self.models.items() if v}, base_url=self.url.get().strip(),
+                    codex_path=self.codex_path.get().strip(), length=self.length(), summary_lang=self.slang(),
                     use_whisper=self.whisper.get(), check_updates=self.updates.get())
+
 
     def test(self):
         cfg = dict(self.app.cfg, **self.values())
@@ -516,7 +694,7 @@ class AboutDialog(Dialog):
         self.label(left, t("credits"), font=(FAMILY, 11)).pack(anchor="w")
         for name, lic, url in CREDITS:
             self.link(left, f"{name}  ·  {lic}", lambda u=url: webbrowser.open(u)).pack(anchor="w", pady=1)
-        self.label(left, t("credits_claude"), fg=MUTED, font=SMALL, wraplength=230).pack(anchor="w", pady=(4, 0))
+        self.label(left, t("credits_ai"), fg=MUTED, font=SMALL, wraplength=230).pack(anchor="w", pady=(4, 0))
         self.label(right, t("shortcuts"), font=(FAMILY, 11)).grid(row=0, column=0, columnspan=2, sticky="w")
         for i, (keys, key) in enumerate(SHORTCUTS, 1):
             self.label(right, keys, fg=FG, font=SMALL).grid(row=i, column=0, sticky="w", padx=(0, 12))
@@ -616,7 +794,7 @@ class HistoryDialog(Dialog):
         n = len(self.items)
         used = sum(it.get("tokens", 0) for it in self.items)
         saved = sum(it.get("saved", 0) for it in self.items)
-        self.totals.config(text=t("history_totals", n=n, s=t("plural_one") if n == 1 else t("plural_s"),
+        self.totals.config(text=t("history_totals" if saved else "history_totals_plain", n=n, s=t("plural_one") if n == 1 else t("plural_s"),
                                   used=fmt(used), saved=fmt(saved)))
 
     def selected(self):
@@ -849,7 +1027,7 @@ class App(tk.Tk):
         s = ttk.Style(self)
         s.theme_use("clam")
         s.configure("TCombobox", fieldbackground=FIELD, background=FIELD, foreground=FG, arrowcolor=FG,
-                    bordercolor=FIELD, lightcolor=FIELD, darkcolor=FIELD, padding=4)
+                    bordercolor=FIELD, lightcolor=FIELD, darkcolor=FIELD, padding=4, insertcolor=FG)
         s.map("TCombobox", fieldbackground=[("readonly", FIELD)], foreground=[("readonly", FG)],
               selectbackground=[("readonly", FIELD)], selectforeground=[("readonly", FG)])
         s.configure("Card.TCombobox", fieldbackground=RAISED, background=RAISED, foreground=FG, arrowcolor=FG,
@@ -1089,12 +1267,12 @@ class App(tk.Tk):
         if cached and self.shown_key != key and (mode == "normal" or cached.get("mode") == "visual"):
             self.show_entry(cached, t("already_saved"))
             return
-        if self.cfg["backend"] == "api" and not self.cfg["api_key"] or \
-                self.cfg["backend"] == "cli" and not core.find_claude(self.cfg["claude_path"]):
-            self.set_status(t("err_no_key" if self.cfg["backend"] == "api" else "err_no_claude"))
+        missing = core.missing_setup(self.cfg)
+        if missing:
+            self.set_status(t(missing[0], **missing[1]))
             SettingsDialog(self)
             return
-        if self.cfg["backend"] == "cli" and not self.ensure_login(lambda: self.run(pre, force)):
+        if not self.ensure_login(lambda: self.run(pre, force)):
             return
         self.token = core.CancelToken()
         self.out.delete("1.0", "end")
@@ -1106,11 +1284,19 @@ class App(tk.Tk):
                          daemon=True).start()
 
     def ensure_login(self, then=None):
-        """With Claude Code, check it is signed in; if not, ask to sign in and carry on afterwards."""
-        claude = core.find_claude(self.cfg["claude_path"])
-        if core.cli_logged_in(claude) is False:
-            self.set_status(t("err_cli_login"))
-            LoginDialog(self, claude, on_done=then or self.run)
+        """With Claude Code or Codex, check it is signed in; if not, ask to sign in and carry on afterwards."""
+        backend = self.cfg["backend"]
+        if backend == "cli":
+            exe, kind = core.find_claude(self.cfg["claude_path"]), "claude"
+            signed_in = core.cli_logged_in(exe) if exe else None
+        elif backend == "codex":
+            exe, kind = core.find_codex(self.cfg.get("codex_path", "")), "codex"
+            signed_in = core.codex_logged_in(exe) if exe else None
+        else:
+            return True
+        if signed_in is False:
+            self.set_status(t("err_cli_login" if kind == "claude" else "err_codex_login"))
+            LoginDialog(self, exe, on_done=then or self.run, kind=kind)
             return False
         return True
 
@@ -1140,17 +1326,17 @@ class App(tk.Tk):
             entry = {"key": key, "url": link, "title": info.get("title") or "",
                      "channel": info.get("channel") or info.get("uploader") or "",
                      "duration": info.get("duration_string") or "", "date": time.strftime("%d/%m/%Y %H:%M"),
-                     "model": cfg["model"], "length": length, "mode": mode, "visual_hint": hint,
+                     "model": core.model_label(cfg), "provider": cfg["backend"], "length": length, "mode": mode, "visual_hint": hint,
                      "tokens": tokens, "saved": saved, "summary": summary, "transcript": text, "qa": []}
             secs = f"{time.time() - t0:.0f}"
-            msg = (t("done_visual", secs=secs, tokens=fmt(tokens), frames=len(frames), saved=fmt(saved))
-                   if visual else t("done", secs=secs, tokens=fmt(tokens), saved=fmt(saved)))
+            name = ("done_visual" if visual else "done") + ("" if saved else "_plain")
+            msg = t(name, secs=secs, tokens=fmt(tokens), frames=len(frames or ()), saved=fmt(saved))
             result = (entry, None, msg)
         except core.Cancelled:
             return
         except Exception as e:
             result = (None, error_text(e), t("failed"))
-            if isinstance(e, core.UserError) and e.key == "err_cli_login":
+            if isinstance(e, core.UserError) and e.key in ("err_cli_login", "err_codex_login"):
                 self.after(0, lambda: self.token is token and self.after_idle(self.ensure_login))
             if isinstance(e, core.UserError) and e.key == "err_no_captions":
                 self.after(0, lambda: self.after_idle(self.show_suggest))

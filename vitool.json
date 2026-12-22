@@ -1,7 +1,7 @@
 {
   "appId": "{A6C3C9C1-FDCF-4B01-95DC-C811955E23F2}",
   "name": "Shin Video Summary",
-  "tagline": "Summarize YouTube videos with Claude: paste a link, get the gist",
+  "tagline": "Summarize YouTube videos with AI: paste a link, get the gist",
   "category": "Media",
   "icon": "assets/icon.png",
   "screenshots": [

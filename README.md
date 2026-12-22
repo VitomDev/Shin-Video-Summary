@@ -1,6 +1,6 @@
 <p align="center"><img src="assets/icon.png" width="96" alt="Shin Video Summary"></p>
 
-# 💧 Shin Video Summary — YouTube Summaries with Claude
+# 💧 Shin Video Summary — YouTube Summaries with AI
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
 A small desktop app that summarizes YouTube videos.  
@@ -8,11 +8,11 @@ Paste a link, press Enter, and get the gist in seconds. Then ask questions about
 
 <p align="center"><img src="docs/main.png" width="560" alt="Shin Video Summary"></p>
 
-> 🤖 **Uses AI, needs Claude, works online.** Unlike the other Vitool Box apps, Shin Video Summary is not offline: it sends the video's transcript to Anthropic's Claude, with your own Claude account (through Claude Code) or your own API key. See [what is sent where](PRIVACY.md).
+> 🤖 **Uses AI, works online.** Unlike the other Vitool Box apps, Shin Video Summary is not offline: it sends the video's transcript to the AI you choose (Claude, ChatGPT, Gemini and others) with your own account or API key. With Ollama or LM Studio the AI runs on your computer and nothing leaves it. See [what is sent where](PRIVACY.md).
 
 > ⚠️ **Legal Disclaimer**
 
-This project was created for **personal use**. Shin Video Summary is not affiliated with, endorsed by or sponsored by YouTube, Google or Anthropic.  
+This project was created for **personal use**. Shin Video Summary is not affiliated with, endorsed by or sponsored by YouTube, Google, Anthropic, OpenAI or any other AI provider.  
 Use it with public videos; respecting each video's rights and YouTube's Terms of Service is your responsibility.
 
 ---
@@ -26,8 +26,8 @@ Use it with public videos; respecting each video's rights and YouTube's Terms of
 - **Ask about the video**: questions answered from its transcript, saved with the summary
 - **History** with search. A video you already summarized opens instantly and costs no tokens, whatever form its link takes
 - Export to Markdown or plain text; long videos are summarized in parts and then combined
-- Your Claude, your choice: Claude Code with your Claude account, or an Anthropic API key. Haiku, Sonnet or Opus
-- Lean Claude calls: about 12k tokens for a 20-minute video, and an estimate of how much a regular Claude Code session would have spent
+- Your AI, your choice: your Claude account (Claude Code) or ChatGPT account (Codex); an API key from Anthropic, OpenAI, Google Gemini, Mistral, DeepSeek, xAI Grok, Groq or OpenRouter; a local model with Ollama or LM Studio; or any other OpenAI-compatible server
+- Lean calls: about 12k tokens for a 20-minute video with Claude, and an estimate of how much a regular Claude Code session would have spent
 - yt-dlp keeps itself up to date every day, so it keeps working when YouTube changes
 - Clear error messages (private, age-restricted, members-only, live, playlist, no connection…) and cancel at any time
 - Light or dark like Windows, in Shin orange; Spanish and English interface; keyboard shortcuts
@@ -46,16 +46,24 @@ Download `ShinSetup.exe` from [Releases](https://github.com/VitomDev/Shin-Video-
 
 - Per-user install, no admin rights and no Python needed
 - Upgrading keeps your settings and history; uninstalling removes them
-- On first launch, a welcome screen explains what is sent where and opens Settings to connect Claude
+- On first launch, a welcome screen explains what is sent where and opens Settings to connect an AI
 
-### Connecting Claude
+### Connecting an AI
 
-Choose one in **Settings**, then press **Test connection**:
+Choose one under **Settings → AI**, then press **Test connection**:
 
-- **Claude Code** (your Claude account): install [Claude Code](https://claude.com/claude-code). If it is not signed in, Shin Video Summary opens the sign-in for you
-- **Anthropic API key**: create one in the [Anthropic Console](https://console.anthropic.com/settings/keys). It is stored encrypted for your Windows user
+| AI | What you need |
+| --- | --- |
+| Claude · your account | [Claude Code](https://claude.com/claude-code). If it is not signed in, the app opens the sign-in for you. Haiku, Sonnet or Opus |
+| Claude · API key | A key from the [Anthropic Console](https://console.anthropic.com/settings/keys) |
+| ChatGPT · your account | [Codex](https://developers.openai.com/codex), OpenAI's tool (the Codex app or its command line). The app opens the sign-in if needed. Each call uses about 12k more tokens than Claude, because Codex loads its own instructions |
+| OpenAI, Google Gemini, Mistral, DeepSeek, xAI Grok, Groq, OpenRouter | An API key from the provider (**Get a key** opens its page) |
+| Ollama, LM Studio | The app running on your computer with a model downloaded. Nothing leaves your computer |
+| Another OpenAI-compatible server | Its address (for example `http://localhost:8000/v1`) and, if it asks for one, a key |
 
-Check the terms of your Claude plan or API agreement for how you may use it.
+Leave **Model** empty to use the provider's newest small, cheap model, or press **Show models** to pick one. Visual mode needs a model that accepts images. Keys are stored encrypted for your Windows user.
+
+Check the terms of your plan or API agreement for how you may use it.
 
 ---
 
@@ -78,7 +86,7 @@ When a video has no captions, Shin Video Summary downloads only its audio and tr
 
 ### Tokens and the savings estimate
 
-Shin Video Summary calls Claude Code in a lean mode: no tools, no MCP servers, no plugins and no CLAUDE.md. A clean Claude Code session loads about 37k tokens of context before doing anything; Shin Video Summary's call loads about 0.35k (none with the API). So each summary shows an estimate of about 36.6k tokens saved. It is a floor: setups with connectors or plugins load much more. The History window shows the running totals.
+With Claude, Shin Video Summary calls Claude Code in a lean mode: no tools, no MCP servers, no plugins and no CLAUDE.md. A clean Claude Code session loads about 37k tokens of context before doing anything; Shin Video Summary's call loads about 0.35k (none with the API). So each summary shows an estimate of about 36.6k tokens saved. It is a floor: setups with connectors or plugins load much more. The History window shows the running totals. The estimate is only shown for Claude.
 
 ---
 
@@ -118,7 +126,7 @@ Run from source: `pip install -r requirements.txt`, then `python shin.pyw`. Run 
 - [yt-dlp](https://github.com/yt-dlp/yt-dlp) and [yt-dlp-ejs](https://github.com/yt-dlp/ejs) — video details, captions and audio from YouTube
 - [Deno](https://deno.com) — solves YouTube's challenges for yt-dlp (shipped inside the app)
 - [faster-whisper](https://github.com/SYSTRAN/faster-whisper), [CTranslate2](https://github.com/OpenNMT/CTranslate2), [PyAV](https://github.com/PyAV-Org/PyAV) — local transcription
-- [Claude Code](https://claude.com/claude-code) or the [Anthropic API](https://docs.anthropic.com) — the summaries (not bundled)
+- The AI you choose — [Claude Code](https://claude.com/claude-code), [Codex](https://developers.openai.com/codex), an API, [Ollama](https://ollama.com) or [LM Studio](https://lmstudio.ai) — the summaries (not bundled)
 
 See [third-party notices](THIRD_PARTY_NOTICES.md) for licenses.
 

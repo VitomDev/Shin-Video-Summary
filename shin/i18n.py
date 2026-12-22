@@ -68,26 +68,28 @@ STRINGS = {
         "err_api_rate": "La API de Anthropic ha limitado las peticiones. Espera un poco y vuelve a probar.",
         "err_api": "API de Anthropic: {detail}",
         "err_no_key": "Falta la clave de la API. Añádela en Ajustes.",
-        "err_no_claude": "No encuentro Claude Code. Indica dónde está en Ajustes o usa una clave de API.",
+        "err_no_claude": "No encuentro Claude Code. Indica dónde está en Ajustes o elige otra IA.",
         "err_unexpected": "Error inesperado: {detail}\nLos detalles están en el registro (Acerca de > Registro).",
         # welcome
         "welcome_title": "Bienvenido a Shin Video Summary",
         "welcome_what": "Pega un enlace de YouTube y Shin Video Summary te da un resumen del vídeo. Normalmente solo lee "
-                        "sus subtítulos, sin descargar el vídeo, y el resumen lo hace Claude, de Anthropic. En el modo "
+                        "sus subtítulos, sin descargar el vídeo, y el resumen lo hace la IA que elijas. En el modo "
                         "Visual también baja el vídeo en baja calidad para mirar sus fotogramas, y lo borra al acabar.",
-        "welcome_needs": "Puedes usar tu cuenta de Claude (con Claude Code instalado; la app te pedirá iniciar sesión) "
-                         "o una clave de la API de Anthropic. Lo eliges ahora en Ajustes.",
+        "welcome_needs": "Puedes usar tu cuenta de Claude (con Claude Code) o de ChatGPT (con Codex), una clave de "
+                         "API de Anthropic, OpenAI, Gemini, Mistral, DeepSeek, Grok u OpenRouter, o un modelo en tu "
+                         "propio equipo con Ollama o LM Studio. Lo eliges ahora en Ajustes.",
         "welcome_whisper": "Si un vídeo no tiene subtítulos, se transcribe en tu equipo con Whisper. La primera vez "
                            "descarga un modelo (unos 1,6 GB con GPU NVIDIA o 0,5 GB sin ella).",
-        "welcome_privacy": "Solo se envían a Anthropic el título, la descripción y la transcripción, y en el modo "
-                           "Visual algunos fotogramas. El historial y los ajustes se quedan en tu equipo.",
+        "welcome_privacy": "Solo se envían a la IA que elijas el título, la descripción y la transcripción, y en el "
+                           "modo Visual algunos fotogramas (con Ollama o LM Studio no sale nada de tu equipo). El "
+                           "historial y los ajustes se quedan en tu equipo.",
         "welcome_start": "Configurar la conexión",
-        "notice_youtube": "Shin Video Summary no está afiliado a YouTube ni a Anthropic. Úsalo con vídeos públicos y para "
+        "notice_youtube": "Shin Video Summary no está afiliado a YouTube ni a ningún proveedor de IA. Úsalo con vídeos públicos y para "
                           "uso personal; respetar los derechos de cada vídeo es responsabilidad de quien lo usa.",
         # settings
-        "connection": "Conexión con Claude",
-        "backend_cli": "Claude Code (tu cuenta de Claude)",
-        "backend_api": "Clave de la API de Anthropic",
+        "connection": "Inteligencia artificial",
+        "backend_cli": "Claude · tu cuenta (Claude Code)",
+        "backend_api": "Claude · clave de API de Anthropic",
         "browse": "Buscar…", "get_key": "Conseguir clave", "pick_claude": "Selecciona el ejecutable de Claude Code",
         "key_safe": "La clave se guarda cifrada en este equipo.",
         "key_plain": "En este sistema la clave se guarda sin cifrar en la carpeta de datos.",
@@ -127,12 +129,13 @@ STRINGS = {
         "privacy": "Privacidad", "notices": "Licencias de terceros", "open_log": "Registro", "close": "Cerrar",
         "privacy_text": "Shin Video Summary no tiene servidores ni recoge datos de uso.\n\n"
                         "• A YouTube: pide la página del vídeo, los subtítulos y, si hace falta, el audio.\n"
-                        "• A Anthropic: envía el título, el canal, la duración, la descripción y la transcripción, "
-                        "y tus preguntas. Se rige por las condiciones de tu cuenta de Claude o de la API.\n"
+                        "• A la IA que elijas (Anthropic, OpenAI, Google…): envía el título, el canal, la duración, "
+                        "la descripción, la transcripción y tus preguntas, según las condiciones de tu cuenta o de "
+                        "su API. Con Ollama o LM Studio no sale de tu equipo.\n"
                         "• A GitHub: comprueba si hay versiones nuevas (puedes desactivarlo en Ajustes).\n"
                         "• Whisper funciona en tu equipo; la primera vez descarga el modelo de Hugging Face.\n\n"
                         "En tu equipo se guardan los ajustes, el historial (con las transcripciones) y un registro "
-                        "de errores, en:\n{folder}\nLa clave de la API se guarda cifrada.",
+                        "de errores, en:\n{folder}\nLas claves de API se guardan cifradas.",
         # history
         "history_totals": "{n} resumen{s} · {used} tokens usados · ~{saved} ahorrados frente a una sesión normal "
                           "de Claude Code (estimado)",
@@ -141,6 +144,43 @@ STRINGS = {
         "ask_title": "Preguntar sobre el vídeo",
         "ask_hint": "Responde con la transcripción del vídeo. Cada pregunta gasta tokens.",
         "thinking": "Pensando…", "answer_tokens": "{tokens} tokens",
+        # other AI providers
+        "done_plain": "Listo en {secs} s · {tokens} tokens",
+        "done_visual_plain": "Listo en {secs} s · {tokens} tokens · {frames} fotogramas",
+        "history_totals_plain": "{n} resumen{s} · {used} tokens usados",
+        "err_codex_login": "No has iniciado sesión con tu cuenta de ChatGPT. Inicia sesión en Ajustes.",
+        "err_no_codex": "No encuentro Codex, la herramienta de OpenAI para usar tu cuenta de ChatGPT. Instálalo o indica dónde está en Ajustes.",
+        "err_no_url": "Falta la dirección del servidor. Añádela en Ajustes.",
+        "err_ai_no_key": "Falta la clave de {name}. Añádela en Ajustes.",
+        "err_ai_key": "{name} no acepta la clave. Revísala en Ajustes.",
+        "err_ai_rate": "{name} ha limitado las peticiones o se ha acabado el saldo. Espera un poco o revisa tu cuenta.",
+        "err_ai": "{name}: {detail}",
+        "err_ai_local": "No se puede conectar con {name} en {url}. Comprueba que está abierto y con un modelo cargado.",
+        "err_ai_no_model": "{name} no tiene ningún modelo disponible. Descarga o activa uno y vuelve a probar.",
+        "err_ai_model": "El nombre del modelo no es válido: {model}",
+        "provider": "IA",
+        "backend_codex": "ChatGPT · tu cuenta (Codex)",
+        "backend_key": "{name} · clave de API",
+        "backend_local": "{name} · en tu equipo",
+        "backend_custom": "Otro servidor compatible con OpenAI",
+        "codex_intro": "Usa tu suscripción de ChatGPT a través de Codex, la herramienta de OpenAI. Cada resumen gasta unos 12.000 tokens más que con Claude, porque Codex carga sus propias instrucciones.",
+        "codex_not_found": "No encontrado. Instala Codex o indica dónde está.",
+        "codex_signed_in": "Sesión iniciada con tu cuenta de ChatGPT.",
+        "get_codex": "Conseguir Codex",
+        "get_app": "Descargar",
+        "codex_login_title": "Iniciar sesión en ChatGPT",
+        "codex_login_intro": "Para resumir con tu cuenta de ChatGPT tienes que iniciar sesión una vez en Codex. Se abrirá el navegador; cuando termines, vuelve aquí.",
+        "pick_exe": "Selecciona el ejecutable de {name}",
+        "server_url": "Dirección del servidor (por ejemplo, http://localhost:8000/v1)",
+        "api_key": "Clave de API",
+        "custom_note": "Cualquier servidor que use la API de OpenAI. La clave es opcional.",
+        "local_note": "Funciona en tu equipo, sin enviar nada fuera. Abre {name} y descarga un modelo antes de usarlo.",
+        "load_models": "Ver modelos",
+        "loading_models": "Buscando modelos…",
+        "models_found": "{n} modelos disponibles.",
+        "model_note": "Déjalo vacío para usar el modelo pequeño y barato más reciente. En el modo Visual el modelo tiene que aceptar imágenes.",
+        "model_note_codex": "Déjalo vacío para usar el modelo que Codex tenga por defecto.",
+        "credits_ai": "Los resúmenes los escribe la IA que eliges en Ajustes, con tu cuenta o tu clave.",
     },
     "en": {
         "hint": "Paste a YouTube link and press Enter.",
@@ -206,25 +246,27 @@ STRINGS = {
         "err_api_rate": "The Anthropic API is rate limiting requests. Wait a moment and try again.",
         "err_api": "Anthropic API: {detail}",
         "err_no_key": "The API key is missing. Add it in Settings.",
-        "err_no_claude": "Claude Code not found. Point to it in Settings or use an API key.",
+        "err_no_claude": "Claude Code not found. Point to it in Settings or choose another AI.",
         "err_unexpected": "Unexpected error: {detail}\nDetails are in the log (About > Log).",
         "welcome_title": "Welcome to Shin Video Summary",
         "welcome_what": "Paste a YouTube link and Shin Video Summary gives you a summary of the video. Normally it only "
-                        "reads the captions, without downloading the video, and Claude, by Anthropic, writes the "
+                        "reads the captions, without downloading the video, and the AI you choose writes the "
                         "summary. Visual mode also downloads the video at low quality to look at its frames, and "
                         "deletes it afterwards.",
-        "welcome_needs": "Use your Claude account (with Claude Code installed; the app asks you to sign in) or an "
-                         "Anthropic API key. Choose it now in Settings.",
+        "welcome_needs": "Use your Claude account (with Claude Code) or ChatGPT account (with Codex), an API key "
+                         "from Anthropic, OpenAI, Gemini, Mistral, DeepSeek, Grok or OpenRouter, or a model on your "
+                         "own computer with Ollama or LM Studio. Choose it now in Settings.",
         "welcome_whisper": "If a video has no captions, it is transcribed on your computer with Whisper. The first "
                            "time downloads a model (about 1.6 GB with an NVIDIA GPU, 0.5 GB without one).",
-        "welcome_privacy": "Only the title, description and transcript are sent to Anthropic, plus some frames in "
-                           "Visual mode. History and settings stay on your computer.",
+        "welcome_privacy": "Only the title, description and transcript are sent to the AI you choose, plus some "
+                           "frames in Visual mode (with Ollama or LM Studio nothing leaves your computer). History "
+                           "and settings stay on your computer.",
         "welcome_start": "Set up the connection",
-        "notice_youtube": "Shin Video Summary is not affiliated with YouTube or Anthropic. Use it with public videos for "
+        "notice_youtube": "Shin Video Summary is not affiliated with YouTube or any AI provider. Use it with public videos for "
                           "personal use; respecting each video's rights is the user's responsibility.",
-        "connection": "Connection to Claude",
-        "backend_cli": "Claude Code (your Claude account)",
-        "backend_api": "Anthropic API key",
+        "connection": "Artificial intelligence",
+        "backend_cli": "Claude · your account (Claude Code)",
+        "backend_api": "Claude · Anthropic API key",
         "browse": "Browse…", "get_key": "Get a key", "pick_claude": "Select the Claude Code executable",
         "key_safe": "The key is stored encrypted on this computer.",
         "key_plain": "On this system the key is stored unencrypted in the data folder.",
@@ -263,18 +305,56 @@ STRINGS = {
         "privacy": "Privacy", "notices": "Third-party licenses", "open_log": "Log", "close": "Close",
         "privacy_text": "Shin Video Summary has no servers and collects no usage data.\n\n"
                         "• To YouTube: it requests the video page, the captions and, if needed, the audio.\n"
-                        "• To Anthropic: it sends the title, channel, duration, description and transcript, and "
-                        "your questions, under the terms of your Claude account or API key.\n"
+                        "• To the AI you choose (Anthropic, OpenAI, Google…): it sends the title, channel, duration, "
+                        "description, transcript and your questions, under the terms of your account or API key. "
+                        "With Ollama or LM Studio it stays on your computer.\n"
                         "• To GitHub: it checks for new versions (you can turn this off in Settings).\n"
                         "• Whisper runs on your computer; the first time it downloads the model from Hugging Face.\n\n"
                         "Settings, history (with transcripts) and an error log are stored on your computer in:\n"
-                        "{folder}\nThe API key is stored encrypted.",
+                        "{folder}\nAPI keys are stored encrypted.",
         "history_totals": "{n} summar{s} · {used} tokens used · ~{saved} saved compared with a regular Claude Code "
                           "session (estimate)",
         "plural_one": "y", "plural_s": "ies", "search": "Search history…", "delete": "Delete", "open": "Open",
         "ask_title": "Ask about the video",
         "ask_hint": "Answers come from the video's transcript. Each question uses tokens.",
         "thinking": "Thinking…", "answer_tokens": "{tokens} tokens",
+        # other AI providers
+        "done_plain": "Done in {secs} s · {tokens} tokens",
+        "done_visual_plain": "Done in {secs} s · {tokens} tokens · {frames} frames",
+        "history_totals_plain": "{n} summar{s} · {used} tokens used",
+        "err_codex_login": "You are not signed in to your ChatGPT account. Sign in from Settings.",
+        "err_no_codex": "Codex, OpenAI's tool for using your ChatGPT account, was not found. Install it or point to it in Settings.",
+        "err_no_url": "The server address is missing. Add it in Settings.",
+        "err_ai_no_key": "The {name} key is missing. Add it in Settings.",
+        "err_ai_key": "{name} does not accept the key. Check it in Settings.",
+        "err_ai_rate": "{name} limited the requests or your credit ran out. Wait a little or check your account.",
+        "err_ai": "{name}: {detail}",
+        "err_ai_local": "Cannot connect to {name} at {url}. Check that it is open and has a model loaded.",
+        "err_ai_no_model": "{name} has no model available. Download or enable one and try again.",
+        "err_ai_model": "The model name is not valid: {model}",
+        "provider": "AI",
+        "backend_codex": "ChatGPT · your account (Codex)",
+        "backend_key": "{name} · API key",
+        "backend_local": "{name} · on your computer",
+        "backend_custom": "Another OpenAI-compatible server",
+        "codex_intro": "Uses your ChatGPT subscription through Codex, OpenAI's tool. Each summary uses about 12,000 more tokens than with Claude, because Codex loads its own instructions.",
+        "codex_not_found": "Not found. Install Codex or point to it.",
+        "codex_signed_in": "Signed in with your ChatGPT account.",
+        "get_codex": "Get Codex",
+        "get_app": "Download",
+        "codex_login_title": "Sign in to ChatGPT",
+        "codex_login_intro": "To summarize with your ChatGPT account you need to sign in to Codex once. Your browser will open; when you are done, come back here.",
+        "pick_exe": "Select the {name} executable",
+        "server_url": "Server address (for example, http://localhost:8000/v1)",
+        "api_key": "API key",
+        "custom_note": "Any server that speaks the OpenAI API. The key is optional.",
+        "local_note": "Runs on your computer and sends nothing out. Open {name} and download a model first.",
+        "load_models": "Show models",
+        "loading_models": "Looking for models…",
+        "models_found": "{n} models available.",
+        "model_note": "Leave it empty to use the newest small, cheap model. In Visual mode the model must accept images.",
+        "model_note_codex": "Leave it empty to use Codex's default model.",
+        "credits_ai": "Summaries are written by the AI you choose in Settings, with your account or key.",
     },
 }
 

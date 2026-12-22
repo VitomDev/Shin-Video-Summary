@@ -42,6 +42,16 @@ class StorageTest(unittest.TestCase):
         again = storage.load_config()
         self.assertEqual((again["model"], again["api_key"]), ("sonnet", "secret-value"))
 
+    def test_provider_keys_are_stored_encrypted(self):
+        cfg = storage.load_config()
+        self.assertEqual((cfg["keys"], cfg["models"]), ({}, {}))
+        cfg.update(backend="openai", keys={"openai": "sk-openai-value", "gemini": ""}, models={"openai": "m"})
+        storage.save_config(cfg)
+        with open(storage.config_file(), encoding="utf-8") as f:
+            self.assertNotIn("sk-openai-value", f.read())
+        again = storage.load_config()
+        self.assertEqual((again["keys"], again["models"]), ({"openai": "sk-openai-value"}, {"openai": "m"}))
+
     @unittest.skipUnless(sys.platform == "win32", "DPAPI is Windows-only")
     def test_dpapi_round_trip(self):
         self.assertEqual(storage.read_secret(storage.store_secret("abc")), "abc")

@@ -1,4 +1,4 @@
-"""Core logic: transcripts, prompts and Claude calls. No UI code here.
+"""Core logic: transcripts, prompts and AI calls. No UI code here.
 
 Status updates are reported as (key, kwargs) pairs; the UI translates them.
 User-facing failures raise UserError with an i18n key.
@@ -64,7 +64,10 @@ NEEDS_VISUAL = "[NEEDS_VISUAL]"
 
 
 def estimated_savings(backend):
-    return CLEAN_SESSION_OVERHEAD - LEAN_OVERHEAD.get(backend, 0)
+    """Tokens saved compared with a regular Claude Code session; only measured for Claude."""
+    if backend not in LEAN_OVERHEAD:
+        return 0
+    return CLEAN_SESSION_OVERHEAD - LEAN_OVERHEAD[backend]
 
 
 class Cancelled(Exception):
@@ -912,8 +915,379 @@ def call_claude(system, content, cfg, token):
     return call_cli(system, content, claude, cli_model, token)
 
 
+# ---------- other AI providers ----------
+# ChatGPT accounts go through Codex, OpenAI's command-line agent (like Claude accounts go through Claude
+# Code). Every other provider is reached through the OpenAI Chat Completions API, which OpenAI, Gemini,
+# Mistral, DeepSeek, xAI, Groq, OpenRouter and the local servers (Ollama, LM Studio) all offer.
+
+PROVIDERS = {  # key -> (name, base URL, needs a key, page to get a key or the app)
+    "openai": ("OpenAI", "https://api.openai.com/v1", True, "https://platform.openai.com/api-keys"),
+    "gemini": ("Google Gemini", "https://generativelanguage.googleapis.com/v1beta/openai", True,
+               "https://aistudio.google.com/apikey"),
+    "mistral": ("Mistral", "https://api.mistral.ai/v1", True, "https://console.mistral.ai/api-keys"),
+    "deepseek": ("DeepSeek", "https://api.deepseek.com/v1", True, "https://platform.deepseek.com/api_keys"),
+    "xai": ("xAI Grok", "https://api.x.ai/v1", True, "https://console.x.ai"),
+    "groq": ("Groq", "https://api.groq.com/openai/v1", True, "https://console.groq.com/keys"),
+    "openrouter": ("OpenRouter", "https://openrouter.ai/api/v1", True, "https://openrouter.ai/settings/keys"),
+    "ollama": ("Ollama", "http://localhost:11434/v1", False, "https://ollama.com/download"),
+    "lmstudio": ("LM Studio", "http://localhost:1234/v1", False, "https://lmstudio.ai"),
+    "custom": ("", "", False, ""),  # any other OpenAI-compatible server; the key is optional
+}
+CLAUDE_BACKENDS = ("cli", "api")
+BACKENDS = CLAUDE_BACKENDS + ("codex",) + tuple(PROVIDERS)
+LOCAL_PROVIDERS = ("ollama", "lmstudio")
+MODEL_ID = re.compile(r"^[\w.:/\-]{1,120}$")
+# Model ids that cannot write a summary (or are much costlier tools), skipped when choosing one.
+NOT_CHAT = re.compile(r"embed|audio|tts|whisper|transcri|realtime|image|dall-e|moderation|search|rerank|"
+                      r"guard|ocr|codex|computer|vision-preview|-instruct-\d", re.I)
+UNSTABLE = re.compile(r"preview|exp|beta|alpha|\d{4}-\d{2}-\d{2}|\d{8}|-\d{4}$", re.I)
+# With no model chosen, prefer the provider's small, cheap model: a summary does not need more.
+PREFERRED = ("mini", "flash", "small", "chat", "fast", "instant", "haiku")
+CODEX_RULES = ("Answer from the text below only. Do not run commands, read files or browse the web: "
+               "reply directly with the answer.\n\n")
+_auto_models = {}
+_store_codex = []
+
+
+def provider_name(backend):
+    if backend in CLAUDE_BACKENDS:
+        return "Claude"
+    if backend == "codex":
+        return "ChatGPT"
+    return PROVIDERS.get(backend, ("",))[0]
+
+
+def ai_key(cfg, backend=None):
+    backend = backend or cfg.get("backend", "cli")
+    if backend == "api":
+        return cfg.get("api_key", "")
+    return (cfg.get("keys") or {}).get(backend, "")
+
+
+def ai_model(cfg, backend=None):
+    """The model chosen in Settings for this backend ("" = choose one automatically)."""
+    backend = backend or cfg.get("backend", "cli")
+    if backend in CLAUDE_BACKENDS:
+        return cfg.get("model", "haiku")
+    return (cfg.get("models") or {}).get(backend, "").strip()
+
+
+def base_url(cfg, backend=None):
+    backend = backend or cfg.get("backend", "cli")
+    url = cfg.get("base_url", "") if backend == "custom" else PROVIDERS.get(backend, ("", ""))[1]
+    return (url or "").strip().rstrip("/")
+
+
+def missing_setup(cfg):
+    """(i18n key, kwargs) of what is missing before this connection can work, or None."""
+    b = cfg.get("backend", "cli")
+    if b == "cli":
+        return None if find_claude(cfg.get("claude_path", "")) else ("err_no_claude", {})
+    if b == "api":
+        return None if cfg.get("api_key") else ("err_no_key", {})
+    if b == "codex":
+        return None if find_codex(cfg.get("codex_path", "")) else ("err_no_codex", {})
+    if b not in PROVIDERS:
+        return ("err_no_claude", {})
+    if b == "custom" and not re.match(r"^https?://", base_url(cfg)):
+        return ("err_no_url", {})
+    if PROVIDERS[b][2] and not ai_key(cfg):
+        return ("err_ai_no_key", {"name": provider_name(b)})
+    return None
+
+
+def _model_rank(model_id):
+    numbers = tuple(int(n) for n in re.findall(r"\d+", model_id.split("/")[-1])[:3])
+    return numbers, -len(model_id)
+
+
+def pick_model(ids):
+    """The model to use when none is chosen: the newest small one, else the newest of any size."""
+    chat = [i for i in ids if not NOT_CHAT.search(i)] or list(ids)
+    for pool in ([i for i in chat if not UNSTABLE.search(i)], chat):
+        for word in PREFERRED:
+            hits = [i for i in pool if re.search(rf"(^|[-_.:/]){word}($|[-_.:])", i, re.I)]
+            if hits:
+                return max(hits, key=_model_rank)
+    return max(chat, key=_model_rank) if chat else ""
+
+
+def _error_detail(e):
+    try:
+        data = json.loads(e.read().decode("utf-8", "replace"))
+    except Exception:
+        return str(e)
+    if isinstance(data, list) and data:
+        data = data[0]
+    if isinstance(data, dict):
+        err = data.get("error", data)
+        if isinstance(err, dict):
+            return str(err.get("message") or err.get("detail") or err)
+        return str(data.get("message") or data.get("detail") or err)
+    return str(data)
+
+
+def _openai_request(cfg, path, body=None, timeout=600):
+    b = cfg.get("backend")
+    name, url = provider_name(b) or base_url(cfg), base_url(cfg)
+    headers = {"content-type": "application/json", "user-agent": f"{APP_NAME}/{__version__}"}
+    if ai_key(cfg):
+        headers["authorization"] = "Bearer " + ai_key(cfg)
+    data = json.dumps(body).encode("utf-8") if body is not None else None
+    req = urllib.request.Request(url + path, data=data, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return json.loads(r.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        detail = _error_detail(e)
+        log.error("%s error %s: %s", name, e.code, detail)
+        if e.code in (401, 403):
+            raise UserError("err_ai_key", name=name)
+        if e.code == 429:
+            raise UserError("err_ai_rate", name=name)
+        raise UserError("err_ai", name=name, detail=detail[:300])
+    except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
+        log.error("%s network error: %s", name, e)
+        if b in LOCAL_PROVIDERS or b == "custom" and re.match(r"^https?://(localhost|127\.|\[::1\])", url):
+            raise UserError("err_ai_local", name=name, url=url)
+        raise UserError("err_network")
+    except ValueError:
+        raise UserError("err_ai", name=name, detail="not a JSON answer")
+
+
+def list_models(cfg):
+    """Model ids the provider offers, sorted."""
+    data = _openai_request(cfg, "/models", timeout=30)
+    items = (data.get("data") or data.get("models") or []) if isinstance(data, dict) else []
+    ids = {str(m.get("id") or m.get("name") or "") for m in items if isinstance(m, dict)}
+    return sorted(i[7:] if i.startswith("models/") else i for i in ids if i)
+
+
+def resolve_model(cfg):
+    model = ai_model(cfg)
+    if model:
+        if not MODEL_ID.match(model):
+            raise UserError("err_ai_model", model=model)
+        return model
+    key = (cfg.get("backend"), base_url(cfg))
+    if key not in _auto_models:
+        chosen = pick_model(list_models(cfg))
+        if not chosen:
+            raise UserError("err_ai_no_model", name=provider_name(cfg.get("backend")) or base_url(cfg))
+        log.info("Using model %s", chosen)
+        _auto_models[key] = chosen
+    return _auto_models[key]
+
+
+def _openai_content(content):
+    if isinstance(content, str):
+        return content
+    out = []
+    for b in content:
+        if b.get("type") == "image":
+            src = b["source"]
+            out.append({"type": "image_url", "image_url": {"url": f"data:{src['media_type']};base64,{src['data']}"}})
+        else:
+            out.append({"type": "text", "text": b.get("text", "")})
+    return out
+
+
+def call_openai(system, content, cfg, token):
+    model = resolve_model(cfg)
+    body = {"model": model, "messages": [{"role": "system", "content": system},
+                                         {"role": "user", "content": _openai_content(content)}]}
+    data = _openai_request(cfg, "/chat/completions", body)
+    token.check()
+    choice = (data.get("choices") or [{}])[0]
+    text = (choice.get("message") or {}).get("content") or ""
+    if isinstance(text, list):
+        text = "".join(p.get("text", "") for p in text if isinstance(p, dict))
+    text = re.sub(r"<think>.*?</think>", "", text, flags=re.S).strip()  # local reasoning models
+    if not text:
+        raise UserError("err_ai", name=provider_name(cfg.get("backend")) or base_url(cfg),
+                        detail=f"empty answer ({choice.get('finish_reason')})")
+    u = data.get("usage") or {}
+    return text, (u.get("prompt_tokens") or 0) + (u.get("completion_tokens") or 0)
+
+
+# ---------- ChatGPT (Codex) ----------
+
+def codex_candidates():
+    home = os.path.expanduser("~")
+    if IS_WIN:
+        roaming = os.environ.get("APPDATA", "")
+        return [os.path.join(home, ".local", "bin", "codex.exe"), os.path.join(roaming, "npm", "codex.cmd"),
+                os.path.join(home, ".local", "bin", "codex.cmd")]
+    return [os.path.join(home, ".local", "bin", "codex"), "/opt/homebrew/bin/codex", "/usr/local/bin/codex",
+            os.path.join(home, ".npm-global", "bin", "codex"), "/Applications/Codex.app/Contents/Resources/codex"]
+
+
+def store_codex():
+    """codex.exe inside the Codex app from the Microsoft Store, whose folder cannot be listed."""
+    if not IS_WIN:
+        return None
+    if not _store_codex:
+        path = None
+        try:
+            r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command",
+                                "(Get-AppxPackage -Name OpenAI.Codex).InstallLocation"],
+                               capture_output=True, timeout=20, creationflags=NO_WINDOW)
+            loc = r.stdout.decode("utf-8", "replace").strip()
+            exe = os.path.join(loc, "app", "resources", "codex.exe") if loc else ""
+            path = exe if exe and os.path.isfile(exe) else None
+        except (OSError, subprocess.SubprocessError):
+            log.exception("Could not look for the Codex app")
+        _store_codex.append(path)
+    return _store_codex[0]
+
+
+def find_codex(custom=""):
+    if custom and os.path.isfile(custom):
+        return custom
+    found = [p for p in [shutil.which("codex")] + codex_candidates() if p and os.path.isfile(p)]
+    exe = next((p for p in found if not p.lower().endswith((".cmd", ".bat"))), None)
+    # A .exe takes long command lines (one argument per frame in Visual mode); cmd.exe does not.
+    return exe or store_codex() or (found[0] if found else None)
+
+
+def codex_logged_in(codex):
+    """True or False, or None when Codex cannot tell."""
+    try:
+        r = subprocess.run([codex, "login", "status"], capture_output=True, timeout=30,
+                           cwd=tempfile.gettempdir(), creationflags=NO_WINDOW)
+    except (OSError, subprocess.SubprocessError):
+        log.exception("codex login status failed")
+        return None
+    text = (r.stdout + r.stderr).decode("utf-8", "replace").lower()
+    if "not logged in" in text:
+        return False
+    return True if r.returncode == 0 and "logged in" in text else None
+
+
+class CodexLogin:
+    """Runs `codex login`, which opens the browser to sign in with a ChatGPT account."""
+
+    def __init__(self, codex):
+        self.codex, self.url, self.proc = codex, None, None
+
+    def start(self):
+        self.proc = subprocess.Popen([self.codex, "login"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                     stderr=subprocess.STDOUT, cwd=tempfile.gettempdir(), creationflags=NO_WINDOW)
+        threading.Thread(target=self._read, daemon=True).start()
+
+    def _read(self):
+        for raw in self.proc.stdout:
+            m = re.search(r"https://\S+", raw.decode("utf-8", "replace"))
+            if m and not self.url:
+                self.url = m.group(0).rstrip(".,)")
+
+    def send_code(self, code):
+        pass
+
+    def cancel(self):
+        if self.proc and self.proc.poll() is None:
+            self.proc.kill()
+
+    def wait(self, token, timeout=900):
+        start = time.monotonic()
+        try:
+            while time.monotonic() - start < timeout:
+                if token.event.wait(2):
+                    raise Cancelled()
+                if self.proc.poll() is not None:
+                    return bool(codex_logged_in(self.codex))
+            return False
+        finally:
+            self.cancel()
+
+
+def parse_codex_output(out):
+    """(final answer, tokens, error) from the JSON lines of `codex exec --json`."""
+    text, tokens, error = "", 0, ""
+    for line in out.splitlines():
+        try:
+            ev = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(ev, dict):
+            continue
+        kind, item = ev.get("type"), ev.get("item") or {}
+        if kind == "item.completed" and item.get("type") == "agent_message":
+            text = item.get("text") or text
+        elif kind == "item.completed" and item.get("type") == "error" and item.get("severity") != "warning":
+            error = item.get("message") or error
+        elif kind == "turn.completed":
+            u = ev.get("usage") or {}
+            tokens += (u.get("input_tokens") or 0) + (u.get("output_tokens") or 0)
+        elif kind in ("turn.failed", "error"):
+            err = ev.get("error") if kind == "turn.failed" else ev
+            error = (err or {}).get("message") or error
+    return text.strip(), tokens, error
+
+
+def call_codex(system, content, codex, model, token):
+    import base64
+
+    if model and not MODEL_ID.match(model):
+        raise UserError("err_ai_model", model=model)
+    tmp = tempfile.mkdtemp(prefix="shin_codex_")
+    try:
+        parts, images = [], []
+        for b in content if isinstance(content, list) else [{"type": "text", "text": content}]:
+            if b.get("type") == "image":
+                path = os.path.join(tmp, f"{len(images) + 1:03d}.jpg")
+                with open(path, "wb") as f:
+                    f.write(base64.b64decode(b["source"]["data"]))
+                images.append(path)
+                parts.append(f"[Attached image {len(images)}]")
+            else:
+                parts.append(b.get("text", ""))
+        cmd = [codex, "exec", "--json", "--skip-git-repo-check", "--ephemeral", "--ignore-user-config",
+               "--ignore-rules", "--sandbox", "read-only", "--color", "never", "-C", tmp]
+        if model:
+            cmd += ["-m", model]
+        for path in images:
+            cmd.append("--image=" + path)
+        cmd.append("-")
+        prompt = CODEX_RULES + system + "\n\n" + "\n".join(parts)
+        proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                cwd=tmp, env=dict(os.environ, NO_COLOR="1"), creationflags=NO_WINDOW)
+        token.proc = proc
+        out, err = proc.communicate(prompt.encode("utf-8"))
+        token.proc = None
+        token.check()
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    out, err = out.decode("utf-8", "replace"), err.decode("utf-8", "replace")
+    text, tokens, error = parse_codex_output(out)
+    if text and not error:
+        return text, tokens
+    detail = (error or err or out).strip()
+    log.error("Codex failed (%s): %s", proc.returncode, detail[:2000])
+    if re.search(r"log ?in|auth|401|unauthori", detail, re.I):
+        raise UserError("err_codex_login")
+    raise UserError("err_ai", name="ChatGPT", detail=detail[-300:] or str(proc.returncode))
+
+
+def call_ai(system, content, cfg, token):
+    """Send one request to the AI chosen in Settings: (text, tokens used)."""
+    b = cfg.get("backend", "cli")
+    if b in CLAUDE_BACKENDS:
+        return call_claude(system, content, cfg, token)
+    missing = missing_setup(cfg)
+    if missing:
+        raise UserError(missing[0], **missing[1])
+    if b == "codex":
+        return call_codex(system, content, find_codex(cfg.get("codex_path", "")), ai_model(cfg), token)
+    return call_openai(system, content, cfg, token)
+
+
+def model_label(cfg):
+    return ai_model(cfg) or _auto_models.get((cfg.get("backend"), base_url(cfg)), "")
+
+
 def test_connection(cfg, token):
-    text, _ = call_claude("Reply with exactly: OK", "ping", cfg, token)
+    text, _ = call_ai("Reply with exactly: OK", "ping", cfg, token)
     return text
 
 
@@ -926,17 +1300,17 @@ def summarize(info, text, cfg, length, token, status, frames=None, segments=None
     system = summary_prompt(length, lang)
     if len(text) <= CHUNK_CHARS:
         status("st_summarizing")
-        return call_claude(system, f"{TASK_SUMMARY}\n\n{build_input(info, text)}", cfg, token)
+        return call_ai(system, f"{TASK_SUMMARY}\n\n{build_input(info, text)}", cfg, token)
     parts = [text[i:i + CHUNK_CHARS] for i in range(0, len(text), CHUNK_CHARS)]
     notes, total = [], 0
     for i, part in enumerate(parts, 1):
         status("st_part", i=i, n=len(parts))
-        note, used = call_claude(partial_prompt(lang), build_input(info, part, f"TRANSCRIPT, PART {i} OF {len(parts)}"),
+        note, used = call_ai(partial_prompt(lang), build_input(info, part, f"TRANSCRIPT, PART {i} OF {len(parts)}"),
                                  cfg, token)
         notes.append(note)
         total += used
     status("st_combining")
-    final, used = call_claude(system, build_input(info, "\n\n".join(notes), "NOTES FROM EACH PART OF THE VIDEO"),
+    final, used = call_ai(system, build_input(info, "\n\n".join(notes), "NOTES FROM EACH PART OF THE VIDEO"),
                               cfg, token)
     return final, total + used
 
@@ -948,16 +1322,16 @@ def summarize_visual(info, text, segments, frames, cfg, length, lang, token, sta
     parts = split_blocks(visual_blocks(text, segments, frames))
     if len(parts) == 1:
         status("st_summarizing")
-        return call_claude(system, [task, header] + parts[0], cfg, token)
+        return call_ai(system, [task, header] + parts[0], cfg, token)
     notes, total = [], 0
     for i, part in enumerate(parts, 1):
         status("st_part", i=i, n=len(parts))
         label = {"type": "text", "text": f"PART {i} OF {len(parts)} OF THE VIDEO:"}
-        note, used = call_claude(partial_prompt(lang, visual=True), [header, label] + part, cfg, token)
+        note, used = call_ai(partial_prompt(lang, visual=True), [header, label] + part, cfg, token)
         notes.append(note)
         total += used
     status("st_combining")
-    final, used = call_claude(system, build_input(info, "\n\n".join(notes), "NOTES FROM EACH PART OF THE VIDEO"),
+    final, used = call_ai(system, build_input(info, "\n\n".join(notes), "NOTES FROM EACH PART OF THE VIDEO"),
                               cfg, token)
     return final, total + used
 
@@ -967,7 +1341,7 @@ def ask(entry, question, cfg, token):
     info = {"title": entry.get("title"), "channel": entry.get("channel"), "duration_string": entry.get("duration")}
     transcript = entry.get("transcript", "")[:3 * CHUNK_CHARS]
     content = build_input(info, transcript) + f"\n\nQUESTION:\n{question}"
-    return call_claude(ask_prompt(lang), content, cfg, token)
+    return call_ai(ask_prompt(lang), content, cfg, token)
 
 
 # ---------- updates ----------
