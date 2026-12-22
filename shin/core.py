@@ -1480,9 +1480,10 @@ def call_codex(system, content, codex, model, token):
         prompt = CODEX_RULES + system + "\n\n" + "\n".join(parts)
         code, out, err = run_child(cmd, prompt.encode("utf-8"), token, cwd=tmp, env=dict(os.environ, NO_COLOR="1"))
     text, tokens, error = parse_codex_output(out)
-    if text and not error:
-        return text, tokens
-    detail = storage.redact((error or err or out).strip())
+    if not error and (text or not code):
+        return finish_answer(text, None, "ChatGPT"), tokens
+    plain = "\n".join(line for line in out.splitlines() if not line.lstrip().startswith("{"))  # not its events
+    detail = storage.redact((error or err.strip() or plain).strip())
     log.error("Codex failed (%s): %s", code, detail[:2000])
     if re.search(r"log ?in|auth|401|unauthori", detail, re.I):
         raise UserError("err_codex_login")
