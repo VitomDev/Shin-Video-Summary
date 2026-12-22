@@ -796,7 +796,7 @@ def split_visual_hint(summary):
     """Strip the model's NEEDS_VISUAL marker: (clean summary, whether it asked for visual mode)."""
     text = (summary or "").lstrip()
     if text.startswith(NEEDS_VISUAL):
-        return text[len(NEEDS_VISUAL):].lstrip(), True
+        return type(summary)(text[len(NEEDS_VISUAL):].lstrip()), True  # still Partial if it was
     return summary, False
 
 
@@ -808,8 +808,8 @@ def partial_prompt(lang, visual=False):
             "of advice and promotion in this part, in order. No introduction.")
 
 
-def ask_prompt(lang):
-    return ("You answer questions about a video using only its transcript. If the transcript does "
+def ask_prompt(lang, source="transcript"):
+    return (f"You answer questions about a video using only its {source}. If the {source} does "
             "not contain the answer, say so plainly. " + _language_rule(lang) + " "
             "Plain text, no markdown. Be concise.")
 
@@ -822,6 +822,99 @@ def video_header(info):
 
 def build_input(info, text, label="TRANSCRIPT"):
     return f"{video_header(info)}\n\n{label}:\n{text}"
+
+
+# ---------- requests and answers ----------
+
+# Pauses before each new attempt when a server is busy or the connection drops. A server that asks for a
+# longer pause than MAX_RETRY_WAIT is not waited for: the user is told instead.
+RETRY_WAITS = (2, 5, 12)
+MAX_RETRY_WAIT = 60
+# Why an answer ended (stop_reason, finish_reason): cut at a limit, or refused.
+CUT_SHORT = ("max_tokens", "model_context_window_exceeded", "length", "model_length",
+             "insufficient_system_resource", "error")
+REFUSED = ("refusal", "content_filter")
+
+
+def finish_answer(text, reason, name):
+    """The answer to use, Partial if it is incomplete. An empty or refused answer is an error."""
+    text = (text or "").strip()
+    if reason in REFUSED:
+        log.error("%s refused to answer (%s)", name, reason)
+        raise UserError("err_ai_refused", name=name)
+    if not text:
+        log.error("%s sent an empty answer (%s)", name, reason)
+        raise UserError("err_ai_cut" if reason in CUT_SHORT else "err_ai_empty", name=name)
+    if reason in CUT_SHORT:
+        log.warning("%s sent an incomplete answer (%s)", name, reason)
+        return Partial(text)
+    return text
+
+
+def with_retries(call, token):
+    for wait in RETRY_WAITS + (None,):
+        try:
+            return call()
+        except UserError as e:
+            if e.retry is None or wait is None or e.retry > MAX_RETRY_WAIT:
+                raise
+            pause = e.retry or wait
+            log.info("Trying again in %.0f s", pause)
+        if token.event.wait(pause):
+            raise Cancelled()
+
+
+def _retry_after(headers):
+    """Seconds the server asks to wait (a number or a date), or 0 if it does not say."""
+    value = (headers.get("retry-after") or "").strip()
+    try:
+        return max(0.0, float(value))
+    except ValueError:
+        pass
+    try:
+        from email.utils import parsedate_to_datetime
+        return max(0.0, parsedate_to_datetime(value).timestamp() - time.time())
+    except (TypeError, ValueError, OverflowError):
+        return 0
+
+
+def _request_json(req, name, timeout, status_error, network_error="err_network", network_kw=None):
+    """Send a request and return the JSON answer. status_error(code, detail) is the UserError for an HTTP
+    error. Errors that may go away have `retry` set, for with_retries()."""
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return json.loads(r.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        detail, code = _error_detail(e)
+        log.error("%s error %s: %s", name, e.code, detail)
+        error = status_error(e.code, detail[:300])
+        again = (e.code in (408, 409, 429) or e.code >= 500) and code not in NO_CREDIT
+        if again and (e.headers or {}).get("x-should-retry") != "false":
+            error.retry = _retry_after(e.headers or {})
+        raise error
+    except (OSError, http.client.HTTPException) as e:  # URLError, RemoteDisconnected, IncompleteRead...
+        reason = getattr(e, "reason", e)
+        log.error("%s network error: %s: %s", name, type(reason).__name__, storage.redact(reason))
+        error = UserError(network_error, **(network_kw or {}))
+        # Nobody listens there, or it took the whole timeout: more of the same would not help.
+        if not isinstance(reason, (ConnectionRefusedError, TimeoutError, http.client.InvalidURL)):
+            error.retry = 0
+        raise error
+    except ValueError:
+        log.error("%s sent something that is not JSON", name)
+        raise UserError("err_ai_json", name=name)
+
+
+NO_CREDIT = ("enforced_spend_limit_reached", "insufficient_quota")  # 429s that waiting does not solve
+
+
+def _checked_key(key, name):
+    """A key that can go in a header. Python would put a bad one in its own error message."""
+    key = storage.clean_key(key)
+    if not storage.key_is_valid(key):
+        raise UserError("err_key_chars", name=name)
+    storage.hide_secret(key)
+    return key
 
 
 # ---------- Claude ----------
@@ -975,36 +1068,35 @@ def call_cli(system, content, claude, model, token):
     u = data.get("usage", {})
     tokens = sum(u.get(k, 0) for k in ("input_tokens", "cache_creation_input_tokens",
                                        "cache_read_input_tokens", "output_tokens"))
-    return (data.get("result") or "").strip(), tokens
+    return finish_answer(data.get("result"), data.get("stop_reason"), "Claude"), tokens
 
 
-def call_api(system, content, api_key, model, token, max_tokens=8000):
+# Current Claude models think before they answer and that counts as output too: with a low limit the
+# thinking can leave no room for a detailed summary. Only what is used is billed. Above some 20k, Anthropic
+# asks for streaming instead.
+MAX_TOKENS = 16_000
+
+
+def call_api(system, content, api_key, model, token, max_tokens=MAX_TOKENS):
+    api_key = _checked_key(api_key, "Anthropic")
     body = json.dumps({"model": model, "max_tokens": max_tokens, "system": system,
                        "messages": [{"role": "user", "content": content}]}).encode("utf-8")
     req = urllib.request.Request("https://api.anthropic.com/v1/messages", data=body, headers={
         "x-api-key": api_key, "anthropic-version": "2023-06-01", "content-type": "application/json",
         "user-agent": f"{APP_NAME}/{__version__}"})
-    try:
-        with urllib.request.urlopen(req, timeout=600) as r:
-            data = json.loads(r.read().decode("utf-8"))
-    except urllib.error.HTTPError as e:
-        try:
-            detail = json.loads(e.read().decode("utf-8"))["error"]["message"]
-        except Exception:
-            detail = str(e)
-        log.error("API error %s: %s", e.code, detail)
-        if e.code in (401, 403):
-            raise UserError("err_api_key")
-        if e.code == 429:
-            raise UserError("err_api_rate")
-        raise UserError("err_api", detail=detail[:300])
-    except (urllib.error.URLError, TimeoutError) as e:
-        log.error("API network error: %s", e)
-        raise UserError("err_network")
+
+    def status_error(code, detail):
+        if code in (401, 403):
+            return UserError("err_api_key")
+        return UserError("err_api_rate") if code == 429 else UserError("err_api", detail=detail)
+
+    data = _request_json(req, "Anthropic", 600, status_error)
     token.check()
-    text = "".join(b.get("text", "") for b in data.get("content", []) if b.get("type") == "text")
-    u = data.get("usage", {})
-    return text.strip(), u.get("input_tokens", 0) + u.get("output_tokens", 0)
+    if not isinstance(data, dict):
+        raise UserError("err_ai_json", name="Anthropic")
+    text = "".join(b.get("text", "") for b in data.get("content") or [] if b.get("type") == "text")
+    u = data.get("usage") or {}
+    return finish_answer(text, data.get("stop_reason"), "Claude"), u.get("input_tokens", 0) + u.get("output_tokens", 0)
 
 
 def call_claude(system, content, cfg, token):
@@ -1117,18 +1209,23 @@ def pick_model(ids):
 
 
 def _error_detail(e):
+    """(message, error code) of an HTTP error, without keys: some servers repeat the one they got."""
     try:
         data = json.loads(e.read().decode("utf-8", "replace"))
     except Exception:
-        return str(e)
+        return storage.redact(e), ""
     if isinstance(data, list) and data:
         data = data[0]
+    detail, code = data, ""
     if isinstance(data, dict):
         err = data.get("error", data)
         if isinstance(err, dict):
-            return str(err.get("message") or err.get("detail") or err)
-        return str(data.get("message") or data.get("detail") or err)
-    return str(data)
+            detail = err.get("message") or err.get("detail") or err
+            more = err.get("details")
+            code = more.get("error_code") if isinstance(more, dict) else err.get("code")
+        else:
+            detail = data.get("message") or data.get("detail") or err
+    return storage.redact(detail), code if isinstance(code, str) else ""
 
 
 def _openai_request(cfg, path, body=None, timeout=600):
@@ -1136,27 +1233,18 @@ def _openai_request(cfg, path, body=None, timeout=600):
     name, url = provider_name(b) or base_url(cfg), base_url(cfg)
     headers = {"content-type": "application/json", "user-agent": f"{APP_NAME}/{__version__}"}
     if ai_key(cfg):
-        headers["authorization"] = "Bearer " + ai_key(cfg)
+        headers["authorization"] = "Bearer " + _checked_key(ai_key(cfg), name)
     data = json.dumps(body).encode("utf-8") if body is not None else None
     req = urllib.request.Request(url + path, data=data, headers=headers)
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
-            return json.loads(r.read().decode("utf-8"))
-    except urllib.error.HTTPError as e:
-        detail = _error_detail(e)
-        log.error("%s error %s: %s", name, e.code, detail)
-        if e.code in (401, 403):
-            raise UserError("err_ai_key", name=name)
-        if e.code == 429:
-            raise UserError("err_ai_rate", name=name)
-        raise UserError("err_ai", name=name, detail=detail[:300])
-    except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
-        log.error("%s network error: %s", name, e)
-        if b in LOCAL_PROVIDERS or b == "custom" and re.match(r"^https?://(localhost|127\.|\[::1\])", url):
-            raise UserError("err_ai_local", name=name, url=url)
-        raise UserError("err_network")
-    except ValueError:
-        raise UserError("err_ai", name=name, detail="not a JSON answer")
+
+    def status_error(code, detail):
+        if code in (401, 403):
+            return UserError("err_ai_key", name=name)
+        return UserError("err_ai_rate", name=name) if code == 429 else UserError("err_ai", name=name, detail=detail)
+
+    if b in LOCAL_PROVIDERS or b == "custom" and re.match(r"^https?://(localhost|127\.|\[::1\])", url):
+        return _request_json(req, name, timeout, status_error, "err_ai_local", {"name": name, "url": url})
+    return _request_json(req, name, timeout, status_error)
 
 
 def list_models(cfg):
@@ -1202,14 +1290,21 @@ def call_openai(system, content, cfg, token):
                                          {"role": "user", "content": _openai_content(content)}]}
     data = _openai_request(cfg, "/chat/completions", body)
     token.check()
+    name = provider_name(cfg.get("backend")) or base_url(cfg)
+    if not isinstance(data, dict):
+        raise UserError("err_ai_json", name=name)
     choice = (data.get("choices") or [{}])[0]
-    text = (choice.get("message") or {}).get("content") or ""
+    if not choice and data.get("error"):  # some servers report an error with HTTP 200
+        err = data["error"]
+        raise UserError("err_ai", name=name,
+                        detail=storage.redact(err.get("message") or err if isinstance(err, dict) else err)[:300])
+    message = choice.get("message") or {}
+    text = message.get("content") or ""
     if isinstance(text, list):
         text = "".join(p.get("text", "") for p in text if isinstance(p, dict))
-    text = re.sub(r"<think>.*?</think>", "", text, flags=re.S).strip()  # local reasoning models
-    if not text:
-        raise UserError("err_ai", name=provider_name(cfg.get("backend")) or base_url(cfg),
-                        detail=f"empty answer ({choice.get('finish_reason')})")
+    text = re.sub(r"<think>.*?(</think>|\Z)", "", text, flags=re.S)  # local reasoning models
+    reason = "refusal" if message.get("refusal") else choice.get("finish_reason")
+    text = finish_answer(text, reason, name)
     u = data.get("usage") or {}
     return text, (u.get("prompt_tokens") or 0) + (u.get("completion_tokens") or 0)
 
@@ -1368,7 +1463,12 @@ def call_codex(system, content, codex, model, token):
 
 
 def call_ai(system, content, cfg, token):
-    """Send one request to the AI chosen in Settings: (text, tokens used)."""
+    """Send one request to the AI chosen in Settings: (text, tokens used). The text is a Partial if the
+    AI could not finish it. Tries again by itself when the server is busy or the connection drops."""
+    return with_retries(lambda: _call_ai(system, content, cfg, token), token)
+
+
+def _call_ai(system, content, cfg, token):
     b = cfg.get("backend", "cli")
     if b in CLAUDE_BACKENDS:
         return call_claude(system, content, cfg, token)
@@ -1389,12 +1489,36 @@ def test_connection(cfg, token):
     return text
 
 
-def summarize(info, text, cfg, length, token, status, frames=None, segments=None):
+def _take_notes(system, content, cfg, token, done):
+    """Notes of one part of a long video. `done` keeps the finished ones, so that trying again after a
+    failure does not pay for them twice."""
+    import hashlib
+
+    key = hashlib.sha256(json.dumps([system, content]).encode("utf-8")).hexdigest()
+    if key not in done:
+        note, used = call_ai(system, content, cfg, token)
+        if isinstance(note, Partial):
+            return note, used
+        done[key] = note, used
+    return done[key]
+
+
+def _combine(system, info, notes, cfg, token):
+    final, used = call_ai(system, build_input(info, "\n\n".join(notes), "NOTES FROM EACH PART OF THE VIDEO"),
+                          cfg, token)
+    if any(isinstance(n, Partial) for n in notes):  # part of the video is missing from the summary
+        final = Partial(final)
+    return final, used
+
+
+def summarize(info, text, cfg, length, token, status, frames=None, segments=None, done=None):
     """Return (summary, tokens). With frames (visual mode) the frames go with the transcript.
-    A transcript-only summary may start with NEEDS_VISUAL: see split_visual_hint()."""
+    A transcript-only summary may start with NEEDS_VISUAL: see split_visual_hint(). An incomplete one is
+    a Partial. done: a dict that keeps the finished parts of a long video between attempts."""
+    done = {} if done is None else done
     lang = output_language(cfg["summary_lang"], cfg["ui_lang"])
     if frames is not None:
-        return summarize_visual(info, text, segments or [], frames, cfg, length, lang, token, status)
+        return summarize_visual(info, text, segments or [], frames, cfg, length, lang, token, status, done)
     system = summary_prompt(length, lang)
     if len(text) <= CHUNK_CHARS:
         status("st_summarizing")
@@ -1403,17 +1527,16 @@ def summarize(info, text, cfg, length, token, status, frames=None, segments=None
     notes, total = [], 0
     for i, part in enumerate(parts, 1):
         status("st_part", i=i, n=len(parts))
-        note, used = call_ai(partial_prompt(lang), build_input(info, part, f"TRANSCRIPT, PART {i} OF {len(parts)}"),
-                                 cfg, token)
+        note, used = _take_notes(partial_prompt(lang), build_input(info, part, f"TRANSCRIPT, PART {i} OF {len(parts)}"),
+                                 cfg, token, done)
         notes.append(note)
         total += used
     status("st_combining")
-    final, used = call_ai(system, build_input(info, "\n\n".join(notes), "NOTES FROM EACH PART OF THE VIDEO"),
-                              cfg, token)
+    final, used = _combine(system, info, notes, cfg, token)
     return final, total + used
 
 
-def summarize_visual(info, text, segments, frames, cfg, length, lang, token, status):
+def summarize_visual(info, text, segments, frames, cfg, length, lang, token, status, done):
     system = summary_prompt(length, lang, visual=True)
     header = {"type": "text", "text": video_header(info)}
     task = {"type": "text", "text": TASK_SUMMARY}
@@ -1425,21 +1548,23 @@ def summarize_visual(info, text, segments, frames, cfg, length, lang, token, sta
     for i, part in enumerate(parts, 1):
         status("st_part", i=i, n=len(parts))
         label = {"type": "text", "text": f"PART {i} OF {len(parts)} OF THE VIDEO:"}
-        note, used = call_ai(partial_prompt(lang, visual=True), [header, label] + part, cfg, token)
+        note, used = _take_notes(partial_prompt(lang, visual=True), [header, label] + part, cfg, token, done)
         notes.append(note)
         total += used
     status("st_combining")
-    final, used = call_ai(system, build_input(info, "\n\n".join(notes), "NOTES FROM EACH PART OF THE VIDEO"),
-                              cfg, token)
+    final, used = _combine(system, info, notes, cfg, token)
     return final, total + used
 
 
 def ask(entry, question, cfg, token):
+    """Answer from the transcript, or from the summary when the video has none (Visual mode)."""
     lang = output_language(cfg["summary_lang"], cfg["ui_lang"])
     info = {"title": entry.get("title"), "channel": entry.get("channel"), "duration_string": entry.get("duration")}
-    transcript = entry.get("transcript", "")[:3 * CHUNK_CHARS]
-    content = build_input(info, transcript) + f"\n\nQUESTION:\n{question}"
-    return call_ai(ask_prompt(lang), content, cfg, token)
+    text = (entry.get("transcript") or "").strip()
+    source = "transcript" if text else "summary"
+    text = (text or entry.get("summary") or "")[:3 * CHUNK_CHARS]
+    content = build_input(info, text, source.upper()) + f"\n\nQUESTION:\n{question}"
+    return call_ai(ask_prompt(lang, source), content, cfg, token)
 
 
 # ---------- updates ----------
