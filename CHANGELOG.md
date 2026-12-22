@@ -8,15 +8,17 @@
 
 ### Fixed
 - **Ask** works again on summaries without a stored transcript, and answers from the summary when the video has no transcript, without running Whisper.
-- A finished summary is shown before it is saved. If the history file is locked, the app tries again for a few seconds and tells you if it could not save it.
-- Settings and history are no longer replaced when their file is only locked for a moment. A damaged file is set aside as `.bad`, and files with a UTF-8 BOM are read.
+- A finished summary is shown before it is saved. If the history file is locked, the app tries again for a few seconds and tells you if it could not save it. Closing with a summary still unsaved asks first.
+- Half an emoji in an answer no longer stops the history from being saved.
+- Settings and history are no longer replaced when their file is only locked for a moment. A damaged file is set aside as `.bad`, without bringing back old data from Destil Video, and files with a UTF-8 BOM are read.
 - Deleting a summary in History no longer loses the ones finished while the window was open.
-- An answer cut at the AI's limit is marked as incomplete, and an empty or refused answer is an error. Anthropic API calls allow up to 16,000 output tokens (8,000 before), because Claude's thinking counts too.
-- Busy servers and dropped connections are tried again a few times. After an error, summarizing the same video again reuses the transcript, the frames and the parts already done.
+- An answer cut at the AI's limit is marked as incomplete, and an empty or refused answer is an error. Claude Code only returns the text of a cut answer in Visual mode: in Normal mode the app says that the limit was reached. Anthropic API calls allow up to 16,000 output tokens (8,000 before), because Claude's thinking counts too.
+- Busy servers and dropped connections are tried again a few times. After an error, summarizing the same video again reuses the transcript and the frames, and the parts already done with the same AI and model. Turning on Whisper after an error fetches the missing transcript.
 - With Claude Code installed through npm (`claude.cmd`), the instructions reach Claude whole.
 - Automatic captions in the video's language are preferred to human ones in another. If the captions cannot be downloaded, Whisper is used when it is on.
 - API keys are cleaned of spaces and line breaks, and never written to an error message or the log.
-- Closing the app stops the work in progress and deletes its temporary files.
+- Closing the app stops the work in progress and deletes its temporary files. Opening it again while it closes starts it normally.
+- Only the update folders that Shin created are deleted.
 - Settings and Summarize no longer freeze while the Claude or ChatGPT account is checked. Exporting to a file that cannot be written shows an error.
 
 ### Changed
