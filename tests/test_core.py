@@ -1,7 +1,7 @@
 import unittest
 from unittest import mock
 
-from destil import core
+from shin import core
 
 
 class VideoKeyTest(unittest.TestCase):
@@ -366,7 +366,7 @@ class UpdateTest(unittest.TestCase):
         return {"tag_name": tag, "html_url": "https://github.com/x/y/releases/tag/" + tag,
                 "assets": assets if assets is not None else [
                     {"name": "notes.txt", "browser_download_url": "https://x/notes.txt"},
-                    {"name": "DestilVideo-Setup-99.0.0.exe", "browser_download_url": "https://x/setup.exe",
+                    {"name": "ShinSetup.exe", "browser_download_url": "https://x/setup.exe",
                      "size": len(self.PAYLOAD),
                      "digest": "sha256:" + __import__("hashlib").sha256(self.PAYLOAD).hexdigest()}]}
 

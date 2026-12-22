@@ -6,8 +6,8 @@ import tempfile
 import unittest
 from unittest import mock
 
-from destil import core, storage
-from destil.i18n import STRINGS
+from shin import core, storage
+from shin.i18n import STRINGS
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -53,7 +53,7 @@ class I18nTest(unittest.TestCase):
 
     def test_every_used_key_exists(self):
         source = ""
-        for path in glob.glob(os.path.join(ROOT, "destil", "*.py")):
+        for path in glob.glob(os.path.join(ROOT, "shin", "*.py")):
             with open(path, encoding="utf-8") as f:
                 source += f.read()
         used = {k for k in re.findall(r"""\bt\(\s*["']([a-z_]+)["']""", source) if not k.endswith("_")}
@@ -69,9 +69,9 @@ class UiImportTest(unittest.TestCase):
     def test_imports_in_light_and_dark(self):
         import importlib
         for theme in ("light", "dark"):
-            with mock.patch.dict(os.environ, {"DESTIL_THEME": theme}):
-                sys.modules.pop("destil.ui", None)
-                ui = importlib.import_module("destil.ui")
+            with mock.patch.dict(os.environ, {"SHIN_THEME": theme}):
+                sys.modules.pop("shin.ui", None)
+                ui = importlib.import_module("shin.ui")
                 self.assertEqual(ui.LIGHT, theme == "light")
                 for name in ("BG", "FG", "ERROR", "SUCCESS", "SCROLL", "SCROLL_ACTIVE", "PLACEHOLDER"):
                     self.assertRegex(getattr(ui, name), r"^#[0-9a-f]{6}$")

@@ -19,7 +19,7 @@ import urllib.request
 
 from . import APP_NAME, GITHUB_REPO, __version__
 
-log = logging.getLogger("destil")
+log = logging.getLogger("shin")
 IS_WIN = sys.platform == "win32"
 IS_MAC = sys.platform == "darwin"
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -36,7 +36,7 @@ LANGUAGE_NAMES = {"es": "Spanish", "en": "English", "fr": "French", "de": "Germa
 # Token-savings estimate. A clean Claude Code session (built-in tools only, no MCP servers or
 # plugins) loads about 37k tokens of context before doing anything; measured with a one-line
 # prompt. Setups with connectors or plugins load far more (98k on the machine this was built on).
-# Destil's lean CLI call loads about 0.35k (CLI_ENV turns off CLAUDE.md, memory, environment and git
+# Shin's lean CLI call loads about 0.35k (CLI_ENV turns off CLAUDE.md, memory, environment and git
 # context), and the API call has no such overhead. The estimate
 # is a floor: a regular session also spends tokens fetching and reading the video page.
 CLEAN_SESSION_OVERHEAD = 37_000
@@ -407,7 +407,7 @@ def get_transcript(link, status, token, use_whisper=True, need_speech=True):
 
 
 def whisper_text(link, status, token):
-    tmp = tempfile.mkdtemp(prefix="destil_")
+    tmp = tempfile.mkdtemp(prefix="shin_")
     try:
         status("st_audio")
         audio = download_media(link, tmp, "a", AUDIO_FORMATS, token)
@@ -486,7 +486,7 @@ def frame_budget(duration):
 
 def get_frames(link, duration, status, token):
     """Download the video at low quality and return [(seconds, jpeg bytes)]. The file is deleted."""
-    tmp = tempfile.mkdtemp(prefix="destil_")
+    tmp = tempfile.mkdtemp(prefix="shin_")
     try:
         path = download_video(link, tmp, status, token)
         return extract_frames(path, frame_budget(duration), duration, status, token)
@@ -972,10 +972,10 @@ def ask(entry, question, cfg, token):
 
 # ---------- updates ----------
 
-INSTALLER_ASSET = re.compile(r"^(DestilSetup|DestilVideo-Setup-[\w.\-]+)\.exe$")
+INSTALLER_ASSET = re.compile(r"^ShinSetup\.exe$")
 # A silent install starts the app again when it finishes (see installer.iss).
 UPDATE_ARGS = ["/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS"]
-UPDATE_DIR_PREFIX = "destil_update_"
+UPDATE_DIR_PREFIX = "shin_update_"
 
 
 def can_self_update():
@@ -1017,7 +1017,7 @@ def download_update(update, progress, token):
     import hashlib
 
     folder = tempfile.mkdtemp(prefix=UPDATE_DIR_PREFIX)
-    path = os.path.join(folder, "DestilSetup.exe")
+    path = os.path.join(folder, "ShinSetup.exe")
     digest, done = hashlib.sha256(), 0
     try:
         req = urllib.request.Request(update["asset_url"], headers={"user-agent": f"{APP_NAME}/{__version__}"})

@@ -1,6 +1,6 @@
 # Third-party notices
 
-Destil Video bundles the following software. Each is distributed under its own license, reproduced below.
+Shin Video Summary bundles the following software. Each is distributed under its own license, reproduced below.
 
 Note on FFmpeg: PyAV (`av`) ships FFmpeg libraries, licensed under the LGPL 2.1 or later. Their source code is available from https://ffmpeg.org and the PyAV project (https://github.com/PyAV-Org/PyAV).
 

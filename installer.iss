@@ -1,19 +1,19 @@
-; Inno Setup 6 script. Built by build.ps1, which passes /DAppVersion and /DDistDir.
+﻿; Inno Setup 6 script. Built by build.ps1, which passes /DAppVersion and /DDistDir.
 #ifndef DistDir
   #define DistDir "dist"
 #endif
 #ifndef AppVersion
   #define AppVersion "0.0.0"
 #endif
-#define AppName "Destil Video"
-#define AppExe "Destil Video.exe"
+#define AppName "Shin Video Summary"
+#define AppExe "Shin.exe"
 
 [Setup]
-AppId={{9C41E7A2-3B5D-4F86-A1C0-5E2D7B9F4A13}
+AppId={{A6C3C9C1-FDCF-4B01-95DC-C811955E23F2}
 AppName={#AppName}
 AppVersion={#AppVersion}
 AppPublisher=VitomDev
-AppPublisherURL=https://github.com/VitomDev/destil-video
+AppPublisherURL=https://github.com/VitomDev/Shin-Video-Summary
 ; Per-user install: no admin prompt, and updates need no elevation.
 PrivilegesRequired=lowest
 DefaultDirName={localappdata}\Programs\{#AppName}
@@ -21,7 +21,7 @@ DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
 DisableDirPage=auto
 OutputDir=dist
-OutputBaseFilename=DestilSetup
+OutputBaseFilename=ShinSetup
 LicenseFile=LICENSE
 SetupIconFile=assets\icon.ico
 UninstallDisplayIcon={app}\{#AppExe}
@@ -39,18 +39,14 @@ Name: "en"; MessagesFile: "compiler:Default.isl"
 
 [Messages]
 ; Shown above the license on the wizard's license page.
-es.LicenseLabel3=Destil Video es gratis y de código abierto. Si pagaste por ella, te estafaron: la descarga oficial solo está en github.com/VitomDev. Lee la licencia y acéptala para continuar.
-en.LicenseLabel3=Destil Video is free and open source. If you paid for it, you were scammed: the official download is only at github.com/VitomDev. Please read the license below and accept it to continue.
+es.LicenseLabel3=Shin Video Summary es gratis y de código abierto. Si pagaste por ella, te estafaron: la descarga oficial solo está en github.com/VitomDev. Lee la licencia y acéptala para continuar.
+en.LicenseLabel3=Shin Video Summary is free and open source. If you paid for it, you were scammed: the official download is only at github.com/VitomDev. Please read the license below and accept it to continue.
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 
-[InstallDelete]
-; Versions up to 1.3.1 put the shortcut straight in the Start menu instead of in its own folder.
-Type: files; Name: "{autoprograms}\{#AppName}.lnk"
-
 [Files]
-Source: "{#DistDir}\Destil Video\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#DistDir}\Shin\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExe}"

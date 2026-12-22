@@ -27,7 +27,7 @@ STRINGS = {
         "from_history": "Del historial ({date}) · 0 tokens",
         "already_saved": "Ya lo tenías en el historial · 0 tokens · pulsa Resumir otra vez para rehacerlo",
         "update_available": "Nueva versión {v} disponible",
-        "update_title": "Destil Video {v}",
+        "update_title": "Shin Video Summary {v}",
         "update_text": "Hay una versión nueva. La app descarga el instalador ({mb} MB), se cierra, se actualiza "
                        "y se vuelve a abrir. Tu configuración y tu historial se conservan.",
         "update_now": "Actualizar ahora", "update_notes": "Ver novedades",
@@ -60,7 +60,7 @@ STRINGS = {
         "err_network": "No hay conexión o el servidor no responde. Revisa tu conexión a internet.",
         "err_unavailable": "El vídeo no está disponible.",
         "err_youtube": "YouTube no ha devuelto el vídeo. Si pasa con todos, puede que YouTube haya cambiado: "
-                       "busca una actualización de Destil Video.",
+                       "busca una actualización de Shin Video Summary.",
         "err_no_captions": "El vídeo no tiene subtítulos y Whisper está desactivado en Ajustes.",
         "err_cli_login": "No has iniciado sesión con tu cuenta de Claude. Inicia sesión en Ajustes.",
         "err_cli": "Claude Code ha fallado: {detail}",
@@ -71,8 +71,8 @@ STRINGS = {
         "err_no_claude": "No encuentro Claude Code. Indica dónde está en Ajustes o usa una clave de API.",
         "err_unexpected": "Error inesperado: {detail}\nLos detalles están en el registro (Acerca de > Registro).",
         # welcome
-        "welcome_title": "Bienvenido a Destil Video",
-        "welcome_what": "Pega un enlace de YouTube y Destil Video te da un resumen del vídeo. Normalmente solo lee "
+        "welcome_title": "Bienvenido a Shin Video Summary",
+        "welcome_what": "Pega un enlace de YouTube y Shin Video Summary te da un resumen del vídeo. Normalmente solo lee "
                         "sus subtítulos, sin descargar el vídeo, y el resumen lo hace Claude, de Anthropic. En el modo "
                         "Visual también baja el vídeo en baja calidad para mirar sus fotogramas, y lo borra al acabar.",
         "welcome_needs": "Puedes usar tu cuenta de Claude (con Claude Code instalado; la app te pedirá iniciar sesión) "
@@ -82,7 +82,7 @@ STRINGS = {
         "welcome_privacy": "Solo se envían a Anthropic el título, la descripción y la transcripción, y en el modo "
                            "Visual algunos fotogramas. El historial y los ajustes se quedan en tu equipo.",
         "welcome_start": "Configurar la conexión",
-        "notice_youtube": "Destil Video no está afiliado a YouTube ni a Anthropic. Úsalo con vídeos públicos y para "
+        "notice_youtube": "Shin Video Summary no está afiliado a YouTube ni a Anthropic. Úsalo con vídeos públicos y para "
                           "uso personal; respetar los derechos de cada vídeo es responsabilidad de quien lo usa.",
         # settings
         "connection": "Conexión con Claude",
@@ -97,7 +97,7 @@ STRINGS = {
         "account_in": "Sesión iniciada: {who}", "account_out": "Sin sesión iniciada.",
         "login_title": "Iniciar sesión en Claude",
         "login_intro": "Para resumir con tu cuenta de Claude tienes que iniciar sesión una vez. Se abrirá el "
-                       "navegador; cuando termines, vuelve aquí y Destil Video seguirá solo.",
+                       "navegador; cuando termines, vuelve aquí y Shin Video Summary seguirá solo.",
         "login_button": "Iniciar sesión",
         "login_waiting": "Esperando a que inicies sesión en el navegador…",
         "login_open": "¿No se ha abierto el navegador? Abrir la página de inicio de sesión",
@@ -117,7 +117,7 @@ STRINGS = {
         "save": "Guardar", "saved": "Ajustes guardados.",
         "saved_restart": "Ajustes guardados. El idioma cambia al reiniciar la app.",
         # about
-        "about_title": "Acerca de Destil Video", "version": "Versión {v}",
+        "about_title": "Acerca de Shin Video Summary", "version": "Versión {v}",
         "tagline": "Resume vídeos de YouTube a partir de su transcripción.",
         "license_mit": "Licencia MIT", "credits": "Créditos",
         "credits_claude": "Los resúmenes los hace Claude, de Anthropic, con tu cuenta o tu clave.",
@@ -125,7 +125,7 @@ STRINGS = {
         "sc_export": "Exportar", "sc_ask": "Preguntar", "sc_history": "Historial", "sc_settings": "Ajustes",
         "sc_about": "Acerca de",
         "privacy": "Privacidad", "notices": "Licencias de terceros", "open_log": "Registro", "close": "Cerrar",
-        "privacy_text": "Destil Video no tiene servidores ni recoge datos de uso.\n\n"
+        "privacy_text": "Shin Video Summary no tiene servidores ni recoge datos de uso.\n\n"
                         "• A YouTube: pide la página del vídeo, los subtítulos y, si hace falta, el audio.\n"
                         "• A Anthropic: envía el título, el canal, la duración, la descripción y la transcripción, "
                         "y tus preguntas. Se rige por las condiciones de tu cuenta de Claude o de la API.\n"
@@ -167,7 +167,7 @@ STRINGS = {
         "from_history": "From history ({date}) · 0 tokens",
         "already_saved": "Already in your history · 0 tokens · press Summarize again to redo it",
         "update_available": "New version {v} available",
-        "update_title": "Destil Video {v}",
+        "update_title": "Shin Video Summary {v}",
         "update_text": "A new version is out. The app downloads the installer ({mb} MB), closes, updates "
                        "and opens again. Your settings and history are kept.",
         "update_now": "Update now", "update_notes": "What's new",
@@ -198,7 +198,7 @@ STRINGS = {
         "err_network": "No connection or the server is not responding. Check your internet connection.",
         "err_unavailable": "The video is not available.",
         "err_youtube": "YouTube did not return the video. If it happens with every video, YouTube may have "
-                       "changed: look for a Destil Video update.",
+                       "changed: look for a Shin Video Summary update.",
         "err_no_captions": "The video has no captions and Whisper is turned off in Settings.",
         "err_cli_login": "You are not signed in to your Claude account. Sign in from Settings.",
         "err_cli": "Claude Code failed: {detail}",
@@ -208,8 +208,8 @@ STRINGS = {
         "err_no_key": "The API key is missing. Add it in Settings.",
         "err_no_claude": "Claude Code not found. Point to it in Settings or use an API key.",
         "err_unexpected": "Unexpected error: {detail}\nDetails are in the log (About > Log).",
-        "welcome_title": "Welcome to Destil Video",
-        "welcome_what": "Paste a YouTube link and Destil Video gives you a summary of the video. Normally it only "
+        "welcome_title": "Welcome to Shin Video Summary",
+        "welcome_what": "Paste a YouTube link and Shin Video Summary gives you a summary of the video. Normally it only "
                         "reads the captions, without downloading the video, and Claude, by Anthropic, writes the "
                         "summary. Visual mode also downloads the video at low quality to look at its frames, and "
                         "deletes it afterwards.",
@@ -220,7 +220,7 @@ STRINGS = {
         "welcome_privacy": "Only the title, description and transcript are sent to Anthropic, plus some frames in "
                            "Visual mode. History and settings stay on your computer.",
         "welcome_start": "Set up the connection",
-        "notice_youtube": "Destil Video is not affiliated with YouTube or Anthropic. Use it with public videos for "
+        "notice_youtube": "Shin Video Summary is not affiliated with YouTube or Anthropic. Use it with public videos for "
                           "personal use; respecting each video's rights is the user's responsibility.",
         "connection": "Connection to Claude",
         "backend_cli": "Claude Code (your Claude account)",
@@ -234,7 +234,7 @@ STRINGS = {
         "account_in": "Signed in: {who}", "account_out": "Not signed in.",
         "login_title": "Sign in to Claude",
         "login_intro": "To summarize with your Claude account you need to sign in once. Your browser will open; "
-                       "when you are done, come back here and Destil Video carries on by itself.",
+                       "when you are done, come back here and Shin Video Summary carries on by itself.",
         "login_button": "Sign in",
         "login_waiting": "Waiting for you to sign in in the browser…",
         "login_open": "Browser did not open? Open the sign-in page",
@@ -253,7 +253,7 @@ STRINGS = {
         "open_data": "Open the data folder (settings, history and log)",
         "save": "Save", "saved": "Settings saved.",
         "saved_restart": "Settings saved. The language changes after restarting the app.",
-        "about_title": "About Destil Video", "version": "Version {v}",
+        "about_title": "About Shin Video Summary", "version": "Version {v}",
         "tagline": "Summarizes YouTube videos from their transcript.",
         "license_mit": "MIT License", "credits": "Credits",
         "credits_claude": "Summaries are written by Claude, by Anthropic, with your account or key.",
@@ -261,7 +261,7 @@ STRINGS = {
         "sc_export": "Export", "sc_ask": "Ask", "sc_history": "History", "sc_settings": "Settings",
         "sc_about": "About",
         "privacy": "Privacy", "notices": "Third-party licenses", "open_log": "Log", "close": "Close",
-        "privacy_text": "Destil Video has no servers and collects no usage data.\n\n"
+        "privacy_text": "Shin Video Summary has no servers and collects no usage data.\n\n"
                         "• To YouTube: it requests the video page, the captions and, if needed, the audio.\n"
                         "• To Anthropic: it sends the title, channel, duration, description and transcript, and "
                         "your questions, under the terms of your Claude account or API key.\n"

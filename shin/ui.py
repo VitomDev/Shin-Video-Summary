@@ -13,7 +13,7 @@ from tkinter import filedialog, ttk
 from . import APP_NAME, AUTHOR, GITHUB_REPO, __version__, core, storage
 from .i18n import t, set_language
 
-log = logging.getLogger("destil")
+log = logging.getLogger("shin")
 IS_WIN, IS_MAC = sys.platform == "win32", sys.platform == "darwin"
 BASE_DIR = getattr(sys, "_MEIPASS", os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 MOD = "Command" if IS_MAC else "Control"
@@ -21,8 +21,8 @@ MOD_LABEL = "⌘" if IS_MAC else "Ctrl+"
 
 def system_uses_light_theme():
     """Whether apps should be light, as set in Windows (Personalization > Colors) or macOS.
-    DESTIL_THEME=light|dark overrides it."""
-    forced = os.environ.get("DESTIL_THEME", "").lower()
+    SHIN_THEME=light|dark overrides it."""
+    forced = os.environ.get("SHIN_THEME", "").lower()
     if forced in ("light", "dark"):
         return forced == "light"
     try:
@@ -50,7 +50,7 @@ else:
     RAISED, RAISED_HOVER, LINE, ACCENT_HOVER = "#2c2c34", "#383841", "#2a2a31", "#c4664a"
     DISABLED_FG, FIELD_DISABLED, PLACEHOLDER = "#5c5c64", "#1c1c21", "#6b6b74"
     ERROR, SUCCESS, SCROLL, SCROLL_ACTIVE = "#e07a6a", "#7bc47f", "#33333b", "#44444d"
-APP_ID = "VitomDev.DestilVideo"  # Windows groups the taskbar button (and its icon) by this id
+APP_ID = "VitomDev.ShinVideoSummary"  # Windows groups the taskbar button (and its icon) by this id
 FAMILY = "Segoe UI" if IS_WIN else ("Helvetica Neue" if IS_MAC else "DejaVu Sans")
 FONT, SMALL = (FAMILY, 11), (FAMILY, 9)
 BOLD = (FAMILY + " Semibold", 10) if IS_WIN else (FAMILY, 10, "bold")
@@ -1183,7 +1183,7 @@ _instance_lock = None  # keeps the single-instance mutex alive while the app run
 
 
 def already_running():
-    """On Windows, True if Destil Video is already open; that window is brought to the front."""
+    """On Windows, True if Shin Video Summary is already open; that window is brought to the front."""
     global _instance_lock
     if not IS_WIN:
         return False

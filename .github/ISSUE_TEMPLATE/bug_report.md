@@ -10,7 +10,7 @@ labels: bug
 **Video link** (if it fails with a specific video)
 
 **Version and system**
-- Destil Video version (About):
+- Shin Video Summary version (About):
 - Windows / macOS version:
 - Connection: Claude Code or API key
 

@@ -13,7 +13,7 @@ from . import APP_NAME
 IS_WIN = sys.platform == "win32"
 IS_MAC = sys.platform == "darwin"
 HISTORY_MAX = 500
-log = logging.getLogger("destil")
+log = logging.getLogger("shin")
 
 
 def data_dir():
@@ -53,16 +53,20 @@ def log_file():
     return os.path.join(data_dir(), "app.log")
 
 
+LEGACY_NAMES = ("Destil Video", "Resumidor")  # former names of the app, newest first
+
+
 def migrate_legacy():
-    """Copy settings and history from the app's former name (Resumidor), once."""
+    """Copy settings and history from the app's former names, once (the newest one that has them)."""
     if not IS_WIN:
         return
-    old = os.path.join(os.environ.get("APPDATA", ""), "Resumidor")
-    for name in ("config.json", "history.json"):
-        src, dst = os.path.join(old, name), os.path.join(data_dir(), name)
-        if os.path.isfile(src) and not os.path.exists(dst):
-            shutil.copyfile(src, dst)
-            log.info("Migrated %s from Resumidor", name)
+    for old_name in LEGACY_NAMES:
+        old = os.path.join(os.environ.get("APPDATA", ""), old_name)
+        for name in ("config.json", "history.json"):
+            src, dst = os.path.join(old, name), os.path.join(data_dir(), name)
+            if os.path.isfile(src) and not os.path.exists(dst):
+                shutil.copyfile(src, dst)
+                log.info("Migrated %s from %s", name, old_name)
 
 
 # ---------- secrets ----------

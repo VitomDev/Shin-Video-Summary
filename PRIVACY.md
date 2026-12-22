@@ -1,6 +1,6 @@
 # Privacy
 
-Destil Video runs on your computer. It has no servers, no accounts and no analytics.
+Shin Video Summary runs on your computer. It has no servers, no accounts and no analytics.
 
 ## What leaves your computer
 
@@ -16,7 +16,7 @@ What Anthropic does with the data depends on how you connect: the terms of your 
 
 ## What is stored on your computer
 
-In the data folder (`%APPDATA%\Destil Video` on Windows, `~/Library/Application Support/Destil Video` on macOS):
+In the data folder (`%APPDATA%\Shin Video Summary` on Windows, `~/Library/Application Support/Shin Video Summary` on macOS):
 
 - `config.json`: your settings. The API key is encrypted with DPAPI on Windows and kept in the Keychain on macOS.
 - `history.json`: your summaries, their transcripts and your questions (last 500). Delete entries in the History window, or delete the file.
@@ -24,6 +24,6 @@ In the data folder (`%APPDATA%\Destil Video` on Windows, `~/Library/Application 
 
 In Visual mode the video is downloaded to a temporary folder and deleted as soon as its frames are taken; the frames are not stored.
 
-The up-to-date copy of yt-dlp is kept in `%LOCALAPPDATA%\Destil Video` (`~/Library/Caches/Destil Video` on macOS).
+The up-to-date copy of yt-dlp is kept in `%LOCALAPPDATA%\Shin Video Summary` (`~/Library/Caches/Shin Video Summary` on macOS).
 
 Uninstalling the app on Windows deletes both folders, with your settings and history.

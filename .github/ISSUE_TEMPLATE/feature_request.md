@@ -1,6 +1,6 @@
 ---
 name: Feature request
-about: Suggest an idea for Destil Video
+about: Suggest an idea for Shin Video Summary
 labels: enhancement
 ---
 

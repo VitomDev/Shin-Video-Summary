@@ -1,18 +1,18 @@
-<p align="center"><img src="assets/icon.png" width="96" alt="Destil Video"></p>
+<p align="center"><img src="assets/icon.png" width="96" alt="Shin Video Summary"></p>
 
-# 💧 Destil Video — YouTube Summaries with Claude
+# 💧 Shin Video Summary — YouTube Summaries with Claude
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
 A small desktop app that summarizes YouTube videos.  
 Paste a link, press Enter, and get the gist in seconds. Then ask questions about the video, export the summary, or find it later in your history.
 
-<p align="center"><img src="docs/main.png" width="560" alt="Destil Video"></p>
+<p align="center"><img src="docs/main.png" width="560" alt="Shin Video Summary"></p>
 
-> 🤖 **Uses AI, needs Claude, works online.** Unlike the other Vitool Box apps, Destil Video is not offline: it sends the video's transcript to Anthropic's Claude, with your own Claude account (through Claude Code) or your own API key. See [what is sent where](PRIVACY.md).
+> 🤖 **Uses AI, needs Claude, works online.** Unlike the other Vitool Box apps, Shin Video Summary is not offline: it sends the video's transcript to Anthropic's Claude, with your own Claude account (through Claude Code) or your own API key. See [what is sent where](PRIVACY.md).
 
 > ⚠️ **Legal Disclaimer**
 
-This project was created for **personal use**. Destil Video is not affiliated with, endorsed by or sponsored by YouTube, Google or Anthropic.  
+This project was created for **personal use**. Shin Video Summary is not affiliated with, endorsed by or sponsored by YouTube, Google or Anthropic.  
 Use it with public videos; respecting each video's rights and YouTube's Terms of Service is your responsibility.
 
 ---
@@ -30,7 +30,7 @@ Use it with public videos; respecting each video's rights and YouTube's Terms of
 - Lean Claude calls: about 12k tokens for a 20-minute video, and an estimate of how much a regular Claude Code session would have spent
 - yt-dlp keeps itself up to date every day, so it keeps working when YouTube changes
 - Clear error messages (private, age-restricted, members-only, live, playlist, no connection…) and cancel at any time
-- Light or dark like Windows, in Destil orange; Spanish and English interface; keyboard shortcuts
+- Light or dark like Windows, in Shin orange; Spanish and English interface; keyboard shortcuts
 
 | History | Ask |
 | --- | --- |
@@ -40,7 +40,7 @@ Use it with public videos; respecting each video's rights and YouTube's Terms of
 
 ## 📦 Install
 
-Download `DestilSetup.exe` from [Releases](https://github.com/VitomDev/destil-video/releases/latest) and run it.
+Download `ShinSetup.exe` from [Releases](https://github.com/VitomDev/Shin-Video-Summary/releases/latest) and run it.
 
 > 🧰 **Recommended:** install it with [Vitool Box](https://github.com/VitomDev/Vitool-Box), which keeps all VitomDev apps in one place and installs or removes them with a switch.
 
@@ -52,7 +52,7 @@ Download `DestilSetup.exe` from [Releases](https://github.com/VitomDev/destil-vi
 
 Choose one in **Settings**, then press **Test connection**:
 
-- **Claude Code** (your Claude account): install [Claude Code](https://claude.com/claude-code). If it is not signed in, Destil Video opens the sign-in for you
+- **Claude Code** (your Claude account): install [Claude Code](https://claude.com/claude-code). If it is not signed in, Shin Video Summary opens the sign-in for you
 - **Anthropic API key**: create one in the [Anthropic Console](https://console.anthropic.com/settings/keys). It is stored encrypted for your Windows user
 
 Check the terms of your Claude plan or API agreement for how you may use it.
@@ -74,11 +74,11 @@ Check the terms of your Claude plan or API agreement for how you may use it.
 
 ### Whisper and GPUs
 
-When a video has no captions, Destil Video downloads only its audio and transcribes it locally. The first time, it downloads a model from Hugging Face: `large-v3-turbo` (about 1.6 GB) with an NVIDIA GPU and the CUDA 12 libraries, `small` (about 0.5 GB) otherwise. You can turn Whisper off in Settings.
+When a video has no captions, Shin Video Summary downloads only its audio and transcribes it locally. The first time, it downloads a model from Hugging Face: `large-v3-turbo` (about 1.6 GB) with an NVIDIA GPU and the CUDA 12 libraries, `small` (about 0.5 GB) otherwise. You can turn Whisper off in Settings.
 
 ### Tokens and the savings estimate
 
-Destil Video calls Claude Code in a lean mode: no tools, no MCP servers, no plugins and no CLAUDE.md. A clean Claude Code session loads about 37k tokens of context before doing anything; Destil Video's call loads about 0.35k (none with the API). So each summary shows an estimate of about 36.6k tokens saved. It is a floor: setups with connectors or plugins load much more. The History window shows the running totals.
+Shin Video Summary calls Claude Code in a lean mode: no tools, no MCP servers, no plugins and no CLAUDE.md. A clean Claude Code session loads about 37k tokens of context before doing anything; Shin Video Summary's call loads about 0.35k (none with the API). So each summary shows an estimate of about 36.6k tokens saved. It is a floor: setups with connectors or plugins load much more. The History window shows the running totals.
 
 ---
 
@@ -94,7 +94,7 @@ Measured on the development PC (Windows 11), with the window open and idle:
 | Installer / installed size | 106 MB / 379 MB (includes Python, Whisper, yt-dlp and Deno) |
 | Summary of a 21-minute video | ~10 s, ~12k tokens (Haiku, Standard mode) |
 
-Destil Video only runs while its window is open: no tray icon, no background service, nothing at startup.
+Shin Video Summary only runs while its window is open: no tray icon, no background service, nothing at startup.
 
 ---
 
@@ -109,7 +109,7 @@ python -m venv .venv
 
 It installs the dependencies, runs the tests in `tests/`, regenerates `THIRD_PARTY_NOTICES.md`, builds the app with PyInstaller and writes the installer to `dist/`. On macOS, `./build_mac.sh .venv/bin/python` builds a `.dmg` (not tested on a Mac yet).
 
-Run from source: `pip install -r requirements.txt`, then `python destil_video.pyw`. Run the tests: `python -m unittest discover -s tests -t .`
+Run from source: `pip install -r requirements.txt`, then `python shin.pyw`. Run the tests: `python -m unittest discover -s tests -t .`
 
 ---
 
@@ -142,7 +142,7 @@ Future updates to improve features or the interface are not ruled out.
 
 [MIT](LICENSE) © VitomDev
 
-The names and logos are not covered by the license: see [TRADEMARKS.md](TRADEMARKS.md). 💸 Destil Video is free: if you paid for it, you were scammed. Get it only from GitHub or Vitool Box.
+The names and logos are not covered by the license: see [TRADEMARKS.md](TRADEMARKS.md). 💸 Shin Video Summary is free: if you paid for it, you were scammed. Get it only from GitHub or Vitool Box.
 
 ---
 

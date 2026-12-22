@@ -1,13 +1,13 @@
 # Builds the app (PyInstaller) and the Windows installer (Inno Setup 6).
 # Usage: .\build.ps1 [-Python <python.exe of a clean venv>] [-Dist <out dir>] [-Work <temp dir>]
-# Output: <Dist>\DestilSetup.exe
+# Output: <Dist>\ShinSetup.exe
 param([string]$Python = "python", [string]$Dist = "dist", [string]$Work = "build")
 # Native tools write progress to stderr; failures are checked via $LASTEXITCODE.
 $ErrorActionPreference = "Continue"
 Set-Location $PSScriptRoot
 
-$version = (Select-String -Path destil\__init__.py -Pattern '__version__ = "(.+)"').Matches[0].Groups[1].Value
-Write-Host "Building Destil Video $version"
+$version = (Select-String -Path shin\__init__.py -Pattern '__version__ = "(.+)"').Matches[0].Groups[1].Value
+Write-Host "Building Shin Video Summary $version"
 
 & $Python -m pip install -q --disable-pip-version-check -r requirements.txt pyinstaller
 if ($LASTEXITCODE) { throw "pip install failed" }
@@ -19,14 +19,14 @@ if ($LASTEXITCODE) { throw "Notices failed" }
 $deno = (& $Python -c "import deno; print(deno.find_deno_bin())").Trim()
 if ($LASTEXITCODE -or -not (Test-Path $deno)) { throw "Deno binary not found (pip install deno)" }
 
-& $Python -m PyInstaller --noconfirm --clean --windowed --distpath $Dist --workpath $Work --name "Destil Video" `
+& $Python -m PyInstaller --noconfirm --clean --windowed --distpath $Dist --workpath $Work --name "Shin" `
     --icon assets\icon.ico --add-data "assets\icon.ico;assets" --add-data "assets\icon.png;assets" `
     --add-data "THIRD_PARTY_NOTICES.md;." --add-data "LICENSE;." `
     --collect-data faster_whisper --collect-binaries ctranslate2 --collect-all yt_dlp_ejs --copy-metadata yt-dlp --copy-metadata yt-dlp-ejs `
     --add-binary "$deno;bin" `
     --exclude-module torch --exclude-module tensorflow --exclude-module matplotlib `
     --exclude-module PIL --exclude-module numpy.tests --exclude-module PyInstaller `
-    destil_video.pyw
+    shin.pyw
 if ($LASTEXITCODE) { throw "PyInstaller failed" }
 
 $iscc = @(
@@ -38,4 +38,4 @@ if (-not $iscc) { throw "Inno Setup 6 (ISCC.exe) not found" }
 $distFull = (Resolve-Path $Dist).Path
 & $iscc /Q "/DAppVersion=$version" "/DDistDir=$distFull" "/O$distFull" installer.iss
 if ($LASTEXITCODE) { throw "Inno Setup failed" }
-Get-Item "$Dist\DestilSetup.exe"
+Get-Item "$Dist\ShinSetup.exe"

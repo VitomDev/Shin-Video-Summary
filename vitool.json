@@ -1,6 +1,6 @@
 {
-  "appId": "{9C41E7A2-3B5D-4F86-A1C0-5E2D7B9F4A13}",
-  "name": "Destil Video",
+  "appId": "{A6C3C9C1-FDCF-4B01-95DC-C811955E23F2}",
+  "name": "Shin Video Summary",
   "tagline": "Summarize YouTube videos with Claude: paste a link, get the gist",
   "category": "Media",
   "icon": "assets/icon.png",
@@ -9,9 +9,9 @@
     "docs/history.png",
     "docs/ask.png"
   ],
-  "installer": "Destil*Setup*.exe",
-  "exe": "Destil Video.exe",
+  "installer": "Shin*Setup*.exe",
+  "exe": "Shin.exe",
   "settings": [
-    "%APPDATA%\\Destil Video"
+    "%APPDATA%\\Shin Video Summary"
   ]
 }

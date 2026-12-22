@@ -2,7 +2,7 @@
 
 ## 1.4.0 — 2026-12-22
 
-Ready for Vitool Box.
+Destil Video is now **Shin Video Summary** (*shin*, 芯: the core, what matters) and joins Vitool Box. Settings and history are copied over on first launch; uninstall Destil Video afterwards.
 
 ### Added
 - yt-dlp keeps itself up to date: once a day the app downloads the newest yt-dlp and yt-dlp-ejs from PyPI, checks their SHA-256 and uses them from the next video, so it keeps working when YouTube changes without waiting for a new Destil Video release.
@@ -12,7 +12,8 @@ Ready for Vitool Box.
 - `TRADEMARKS.md`, and a notice in the installer that the app is free and only published on GitHub.
 
 ### Changed
-- The installer is now `DestilSetup.exe`, without the version in its name, like the other VitomDev apps.
+- The installer is now `ShinSetup.exe` and the program `Shin.exe`, like the other VitomDev apps.
+- The repository moved to [VitomDev/Shin-Video-Summary](https://github.com/VitomDev/Shin-Video-Summary).
 - Silent installs and upgrades (from Vitool Box or from Update now) open the app again when they finish.
 - The Start menu shortcut moved into its own folder, next to an uninstall shortcut.
 - Uninstalling removes the settings, the history and the downloaded yt-dlp.
