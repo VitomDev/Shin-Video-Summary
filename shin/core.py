@@ -77,27 +77,121 @@ class Cancelled(Exception):
 
 
 class UserError(Exception):
-    """An error to show the user; key is an i18n string key."""
+    """An error to show the user; key is an i18n string key. retry: seconds to wait before trying the
+    same request again (0 = the usual pause), or None when trying again would not help."""
 
     def __init__(self, key, **kw):
         super().__init__(key)
         self.key, self.kw = key, kw
+        self.retry = None
+
+
+class Partial(str):
+    """An answer cut short because the AI reached its output limit."""
+
+
+_tokens = weakref.WeakSet()  # every job, so that closing the app can stop them all
+_children = set()  # running programs that Shin started
+_temps = set()  # temporary folders in use
+
+
+def kill_tree(proc):
+    """End a program Shin started and whatever it started itself: claude.cmd and codex.cmd run the real
+    program as a child of cmd.exe, which would otherwise go on alone."""
+    if IS_WIN:
+        try:
+            subprocess.run([os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "taskkill.exe"),
+                            "/PID", str(proc.pid), "/T", "/F"], capture_output=True, timeout=10,
+                           creationflags=NO_WINDOW)
+        except (OSError, subprocess.SubprocessError):
+            log.exception("taskkill failed")
+    if proc.poll() is None:
+        proc.kill()
 
 
 class CancelToken:
     def __init__(self):
         self.event = threading.Event()
         self.proc = None
+        _tokens.add(self)
 
     def cancel(self):
         self.event.set()
         proc = self.proc
         if proc and proc.poll() is None:
-            proc.kill()
+            kill_tree(proc)
 
     def check(self):
         if self.event.is_set():
             raise Cancelled()
+
+
+def cancel_all():
+    for token in list(_tokens):
+        token.cancel()
+
+
+def idle():
+    """True when no program started by Shin is running and no temporary folder is in use."""
+    return not _temps and all(p.poll() is not None for p in list(_children))
+
+
+def force_stop():
+    """Last resort when closing: end what did not stop by itself and delete its temporary folders."""
+    for proc in list(_children):
+        if proc.poll() is None:
+            proc.kill()
+    for folder in list(_temps):
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+def run_child(cmd, data, token, **kw):
+    """Run a program with `data` on its stdin: (exit code, stdout, stderr). Cancelling the token ends it."""
+    token.check()
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            creationflags=NO_WINDOW, **kw)
+    _children.add(proc)
+    token.proc = proc
+    try:
+        if token.event.is_set():  # cancelled while it was starting
+            token.cancel()
+        out, err = proc.communicate(data)
+    finally:
+        token.proc = None
+        _children.discard(proc)
+    token.check()
+    return proc.returncode, out.decode("utf-8", "replace"), err.decode("utf-8", "replace")
+
+
+# ---------- temporary folders ----------
+
+TEMP_PREFIX = "shin_"
+TEMP_MARK = ".shin-video-summary"  # says that Shin made the folder: other programs may use the prefix too
+TEMP_OLD = 24 * 3600
+
+
+@contextlib.contextmanager
+def temp_folder(prefix=TEMP_PREFIX):
+    folder = tempfile.mkdtemp(prefix=prefix)
+    _temps.add(folder)
+    try:
+        open(os.path.join(folder, TEMP_MARK), "wb").close()
+        yield folder
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+        _temps.discard(folder)
+
+
+def clean_old_temps():
+    """Delete the temporary folders that Shin left behind if it was ended by force. Only its own ones."""
+    for folder in glob.glob(os.path.join(glob.escape(tempfile.gettempdir()), TEMP_PREFIX + "*")):
+        try:
+            if folder in _temps or os.path.islink(folder) or getattr(os.path, "isjunction", os.path.islink)(folder):
+                continue
+            if time.time() - os.path.getmtime(os.path.join(folder, TEMP_MARK)) > TEMP_OLD:
+                shutil.rmtree(folder, ignore_errors=True)
+        except OSError:
+            pass  # no mark: not ours
 
 
 # ---------- links ----------
@@ -424,13 +518,10 @@ def get_transcript(link, status, token, use_whisper=True, need_speech=True):
 
 
 def whisper_text(link, status, token):
-    tmp = tempfile.mkdtemp(prefix="shin_")
-    try:
+    with temp_folder() as tmp:
         status("st_audio")
         audio = download_media(link, tmp, "a", AUDIO_FORMATS, token)
         return transcribe(audio, status, token)
-    finally:
-        shutil.rmtree(tmp, ignore_errors=True)
 
 
 # CUDA libraries Whisper needs on the GPU (CTranslate2 4.x: CUDA 12 and cuDNN 9). A GPU without
@@ -503,12 +594,9 @@ def frame_budget(duration):
 
 def get_frames(link, duration, status, token):
     """Download the video at low quality and return [(seconds, jpeg bytes)]. The file is deleted."""
-    tmp = tempfile.mkdtemp(prefix="shin_")
-    try:
+    with temp_folder() as tmp:
         path = download_video(link, tmp, status, token)
         return extract_frames(path, frame_budget(duration), duration, status, token)
-    finally:
-        shutil.rmtree(tmp, ignore_errors=True)
 
 
 def download_video(link, folder, status, token):
@@ -793,6 +881,7 @@ class CliLogin:
         self.proc = subprocess.Popen([self.claude, "auth", "login", "--claudeai"], stdin=subprocess.PIPE,
                                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                      cwd=tempfile.gettempdir(), creationflags=NO_WINDOW)
+        _children.add(self.proc)
         threading.Thread(target=self._read, daemon=True).start()
 
     def _read(self):
@@ -810,7 +899,8 @@ class CliLogin:
 
     def cancel(self):
         if self.proc and self.proc.poll() is None:
-            self.proc.kill()
+            self.proc.kill()  # not its children: one of them may be the user's browser
+        _children.discard(self.proc)
 
     def wait(self, token, timeout=900):
         """Block until signed in (True), the login ends or times out (False), or token is cancelled."""
@@ -854,30 +944,30 @@ def call_cli(system, content, claude, model, token):
     """content is text, or a list of content blocks (text and images), sent as stream-json."""
     env = dict(os.environ, **CLI_ENV)
     cmd = [claude, "-p", "--model", model, "--tools", "", "--strict-mcp-config",
-           "--setting-sources", "project", "--no-session-persistence", "--system-prompt", system]
+           "--setting-sources", "project", "--no-session-persistence"]
     if isinstance(content, list):
         cmd += ["--input-format", "stream-json", "--output-format", "stream-json", "--verbose"]
         payload = json.dumps({"type": "user", "message": {"role": "user", "content": content}}) + "\n"
     else:
         cmd += ["--output-format", "json"]
         payload = content
-    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                            env=env, cwd=tempfile.gettempdir(), creationflags=NO_WINDOW)
-    token.proc = proc
-    out, err = proc.communicate(payload.encode("utf-8"))
-    token.proc = None
-    token.check()
-    out, err = out.decode("utf-8", "replace"), err.decode("utf-8", "replace")
+    # The instructions go in a file: npm's claude.cmd runs through cmd.exe, which cuts an argument at its
+    # first line break. The path is relative to the working folder, so it has nothing cmd.exe could misread.
+    with temp_folder() as tmp:
+        with open(os.path.join(tmp, "system.txt"), "w", encoding="utf-8", newline="\n") as f:
+            f.write(system)
+        cmd += ["--system-prompt-file", os.path.join(os.path.basename(tmp), "system.txt")]
+        code, out, err = run_child(cmd, payload.encode("utf-8"), token, env=env, cwd=os.path.dirname(tmp))
     try:
         data = parse_cli_output(out)
     except ValueError:
-        detail = (err or out).strip()
-        log.error("Claude Code failed (%s): %s", proc.returncode, detail[:2000])
+        detail = storage.redact((err or out).strip())
+        log.error("Claude Code failed (%s): %s", code, detail[:2000])
         if "login" in detail.lower() or "auth" in detail.lower():
             raise UserError("err_cli_login")
-        raise UserError("err_cli", detail=detail[:300] or str(proc.returncode))
+        raise UserError("err_cli", detail=detail[:300] or str(code))
     if data.get("is_error"):
-        detail = data.get("result") or ""
+        detail = storage.redact(data.get("result") or "; ".join(map(str, data.get("errors") or [])))
         log.error("Claude Code error: %s", detail)
         if "login" in detail.lower() or "auth" in detail.lower():
             raise UserError("err_cli_login")
@@ -1187,6 +1277,7 @@ class CodexLogin:
     def start(self):
         self.proc = subprocess.Popen([self.codex, "login"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                      stderr=subprocess.STDOUT, cwd=tempfile.gettempdir(), creationflags=NO_WINDOW)
+        _children.add(self.proc)
         threading.Thread(target=self._read, daemon=True).start()
 
     def _read(self):
@@ -1201,6 +1292,7 @@ class CodexLogin:
     def cancel(self):
         if self.proc and self.proc.poll() is None:
             self.proc.kill()
+        _children.discard(self.proc)
 
     def wait(self, token, timeout=900):
         start = time.monotonic()
@@ -1244,8 +1336,7 @@ def call_codex(system, content, codex, model, token):
 
     if model and not MODEL_ID.match(model):
         raise UserError("err_ai_model", model=model)
-    tmp = tempfile.mkdtemp(prefix="shin_codex_")
-    try:
+    with temp_folder("shin_codex_") as tmp:
         parts, images = [], []
         for b in content if isinstance(content, list) else [{"type": "text", "text": content}]:
             if b.get("type") == "image":
@@ -1264,23 +1355,15 @@ def call_codex(system, content, codex, model, token):
             cmd.append("--image=" + path)
         cmd.append("-")
         prompt = CODEX_RULES + system + "\n\n" + "\n".join(parts)
-        proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                cwd=tmp, env=dict(os.environ, NO_COLOR="1"), creationflags=NO_WINDOW)
-        token.proc = proc
-        out, err = proc.communicate(prompt.encode("utf-8"))
-        token.proc = None
-        token.check()
-    finally:
-        shutil.rmtree(tmp, ignore_errors=True)
-    out, err = out.decode("utf-8", "replace"), err.decode("utf-8", "replace")
+        code, out, err = run_child(cmd, prompt.encode("utf-8"), token, cwd=tmp, env=dict(os.environ, NO_COLOR="1"))
     text, tokens, error = parse_codex_output(out)
     if text and not error:
         return text, tokens
-    detail = (error or err or out).strip()
-    log.error("Codex failed (%s): %s", proc.returncode, detail[:2000])
+    detail = storage.redact((error or err or out).strip())
+    log.error("Codex failed (%s): %s", code, detail[:2000])
     if re.search(r"log ?in|auth|401|unauthori", detail, re.I):
         raise UserError("err_codex_login")
-    raise UserError("err_ai", name="ChatGPT", detail=detail[-300:] or str(proc.returncode))
+    raise UserError("err_ai", name="ChatGPT", detail=detail[-300:] or str(code))
 
 
 def call_ai(system, content, cfg, token):
