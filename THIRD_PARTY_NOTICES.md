@@ -283,7 +283,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 License: MIT
 Home page: https://opennmt.net
 
-## deno 2.9.9
+## deno 2.9.10
 
 License: MIT
 Home page: homepage, https://deno.com
